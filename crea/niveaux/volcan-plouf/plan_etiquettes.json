@@ -1,0 +1,22 @@
+{
+  "titre": "VOLCAN PLOUF",
+  "etiquettes": [
+    {"cle": "depart", "texte": "DÉPART / ARRIVÉE", "sous": "arche gonflable, sous l'eau", "x": 760, "y": 930},
+    {"cle": "jardin", "texte": "JARDIN DE CORAIL", "sous": "sous l'eau, -14 m", "x": 800, "y": 740},
+    {"cle": "faille", "texte": "LA FAILLE", "sous": "on plonge à -31 m, anneaux en bas ou en haut", "x": 30, "y": 440},
+    {"cle": "geyser", "texte": "GEYSER", "sous": "il propulse vers le haut", "x": 120, "y": 150},
+    {"cle": "saut", "texte": "LE GRAND SAUT", "sous": "on jaillit hors de l'eau dans le cerceau", "x": 380, "y": 22},
+    {"cle": "lagon", "texte": "LE LAGON", "sous": "à la surface, sur un banc de sable", "x": 1600, "y": 360},
+    {"cle": "volcan", "texte": "L'ÎLE ET SON VOLCAN", "sous": "palmiers, plage, lave et fumée", "x": 640, "y": 520},
+    {"cle": "canard", "texte": "LE CANARD FLOTTANT", "sous": "clin d'œil à la borne Anatidae", "x": 1560, "y": 180},
+    {"cle": "paillote", "texte": "LA PAILLOTE", "sous": "sur pilotis, avec son ponton", "x": 1580, "y": 660},
+    {"cle": "passe", "texte": "LA PASSE", "sous": "on replonge sous le récif", "x": 1450, "y": 860}
+  ],
+  "legende": [
+    ["FFC400", "Flèches au sol : accélération"],
+    ["0FCFFE", "Anneaux : turbo (certains tout en haut)"],
+    ["F3EEFF", "Perles : à ramasser"],
+    ["FF6F91", "Galets et bouées : bords de piste"],
+    ["C5FAFE", "Geyser : propulse vers le haut"]
+  ]
+}

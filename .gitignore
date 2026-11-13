@@ -1,0 +1,12 @@
+# Python (scripts Blender de crea/outils)
+__pycache__/
+*.pyc
+
+# copies de sauvegarde de Blender
+*.blend1
+*.blend2
+
+# système
+Thumbs.db
+desktop.ini
+.DS_Store
