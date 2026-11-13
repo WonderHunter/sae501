@@ -1,0 +1,294 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Plouf
+{
+    public enum EtatCourse { Titre, Decompte, Course, Arrivee }
+
+    /// <summary>
+    /// Chef d'orchestre : écran titre (les adversaires font la course en fond), choix des persos, arrivée du J2,
+    /// décompte, tours, classement, arrivée, score et highscore Anatidae.
+    /// </summary>
+    public class Course : MonoBehaviour
+    {
+        public const string NomJeu = "VolcanPlouf";
+
+        public static Course Instance { get; private set; }
+
+        public int nbTours = 3;
+        public Coureur[] coureurs;
+        public CameraPoursuite[] cameras = new CameraPoursuite[2];
+        public Hud[] huds = new Hud[2];
+        public Menus menus;
+        public Material materiauParticules;
+
+        public EtatCourse Etat { get; private set; }
+        public float Chrono { get; private set; }
+        public float Decompte { get; private set; }
+        public int NbJoueurs { get; private set; }
+        public bool AvecJoueurs => NbJoueurs > 0 && Etat != EtatCourse.Titre;
+        public List<Coureur> Classement { get; } = new List<Coureur>();
+
+        readonly int[] choix = { 0, 1 };
+        bool j2Present;
+        readonly float[] axePrecedent = new float[2];
+        float minuteur;
+        float changeCamera;
+        int suiviTitre;
+
+        void Awake()
+        {
+            Instance = this;
+            Effets.Materiau = materiauParticules;
+            Anatidae.HighscoreManager.GameName = NomJeu;
+        }
+
+        void Start()
+        {
+            foreach (var c in coureurs)
+            {
+                var coureur = c;
+                coureur.Seabob.Plouf += force => Effets.Gerbe(coureur.transform.position, force);
+            }
+            if (Anatidae.HighscoreManager.Instance != null) StartCoroutine(Anatidae.HighscoreManager.FetchHighscores());
+            AllerAuTitre();
+        }
+
+        // -----------------------------------------------------------------
+        // Écran titre
+        // -----------------------------------------------------------------
+        public void AllerAuTitre()
+        {
+            Etat = EtatCourse.Titre;
+            NbJoueurs = 0;
+            foreach (var c in coureurs)
+            {
+                c.Joueur = -1;
+                c.GetComponent<PiloteJoueur>().enabled = false;
+                c.GetComponent<PiloteIA>().enabled = true;
+            }
+            Grille();
+            foreach (var c in coureurs) c.Seabob.Bloque = false;
+            Perle.ToutesRemettre();
+            foreach (var h in huds) h.Cacher();
+            Ecrans(1);
+            suiviTitre = Random.Range(0, coureurs.Length);
+            cameras[0].Suivre(coureurs[suiviTitre].transform);
+            changeCamera = 10f;
+            menus.AfficherTitre();
+            MajTitre();
+            // un stick déjà penché en arrivant sur le titre ne doit pas compter comme un choix
+            axePrecedent[0] = Input.GetAxisRaw("P1_Horizontal");
+            axePrecedent[1] = Input.GetAxisRaw("P2_Horizontal");
+            titreDepuis = Time.time;
+        }
+
+        float titreDepuis;
+
+        void MajTitre() => menus.MajTitre(coureurs[choix[0]].nom, j2Present ? coureurs[choix[1]].nom : null);
+
+        /// <summary>Changement de perso au stick, sans prendre celui de l'autre joueur.</summary>
+        void Choisir(int joueur)
+        {
+            string axe = joueur == 0 ? "P1_Horizontal" : "P2_Horizontal";
+            float valeur = Input.GetAxisRaw(axe);
+            int sens = 0;
+            if (valeur > 0.5f && axePrecedent[joueur] <= 0.5f) sens = 1;
+            if (valeur < -0.5f && axePrecedent[joueur] >= -0.5f) sens = -1;
+            axePrecedent[joueur] = valeur;
+            if (sens == 0) return;
+            int n = coureurs.Length;
+            do choix[joueur] = (choix[joueur] + sens + n) % n;
+            while (j2Present && choix[joueur] == choix[1 - joueur]);
+            MajTitre();
+        }
+
+        // -----------------------------------------------------------------
+        // Course
+        // -----------------------------------------------------------------
+        /// <summary>Place tout le monde derrière la ligne, deux par deux, les joueurs à l'arrière.</summary>
+        void Grille()
+        {
+            var piste = Piste.Instance;
+            var ordre = new List<Coureur>();
+            foreach (var c in coureurs) if (!c.EstJoueur) ordre.Add(c);
+            foreach (var c in coureurs) if (c.EstJoueur) ordre.Add(c);
+            for (int i = 0; i < ordre.Count; i++)
+                ordre[i].Preparer(piste.Longueur - 8f - (i / 2) * 7f, i % 2 == 0 ? -3.5f : 3.5f);
+        }
+
+        void Lancer()
+        {
+            NbJoueurs = j2Present ? 2 : 1;
+            for (int i = 0; i < coureurs.Length; i++)
+            {
+                var c = coureurs[i];
+                c.Joueur = i == choix[0] ? 0 : (j2Present && i == choix[1]) ? 1 : -1;
+                c.GetComponent<PiloteIA>().enabled = !c.EstJoueur;
+                var pilote = c.GetComponent<PiloteJoueur>();
+                pilote.joueur = Mathf.Max(0, c.Joueur);
+                pilote.enabled = c.EstJoueur;
+                c.FacteurPilote = 1f;
+            }
+            Grille();
+            foreach (var c in coureurs) c.Seabob.Bloque = true;
+            Perle.ToutesRemettre();
+            Chrono = 0f;
+            Decompte = 3.99f;
+            Etat = EtatCourse.Decompte;
+            menus.Cacher();
+            Ecrans(NbJoueurs);
+            for (int j = 0; j < NbJoueurs; j++)
+            {
+                var joueur = coureurs[choix[j]];
+                cameras[j].Suivre(joueur.transform);
+                huds[j].Afficher(joueur, cameras[j].Camera.rect, j);
+            }
+        }
+
+        /// <summary>Plein écran pour un joueur, écran partagé (haut / bas) pour deux.</summary>
+        void Ecrans(int nombre)
+        {
+            cameras[1].gameObject.SetActive(nombre == 2);
+            cameras[0].Camera.rect = nombre == 2 ? new Rect(0f, 0.5f, 1f, 0.5f) : new Rect(0f, 0f, 1f, 1f);
+            cameras[1].Camera.rect = new Rect(0f, 0f, 1f, 0.5f);
+        }
+
+        void Update()
+        {
+            bool saisie = Anatidae.HighscoreManager.IsHighscoreInputScreenShown;
+            switch (Etat)
+            {
+                case EtatCourse.Titre:
+                    if (saisie || Time.time - titreDepuis < 0.5f) break;
+                    Choisir(0);
+                    if (j2Present) Choisir(1);
+                    if (Input.GetButtonDown("P2_Start"))
+                    {
+                        j2Present = !j2Present;
+                        if (j2Present && choix[1] == choix[0]) choix[1] = (choix[0] + 1) % coureurs.Length;
+                        MajTitre();
+                    }
+                    if (Input.GetButtonDown("P1_Start") || Input.GetButtonDown("P1_B1")) Lancer();
+                    // en fond, la caméra passe d'un adversaire à l'autre
+                    changeCamera -= Time.deltaTime;
+                    if (changeCamera <= 0f)
+                    {
+                        suiviTitre = (suiviTitre + 1) % coureurs.Length;
+                        cameras[0].Suivre(coureurs[suiviTitre].transform);
+                        changeCamera = 10f;
+                    }
+                    break;
+
+                case EtatCourse.Decompte:
+                    Decompte -= Time.deltaTime;
+                    if (Decompte <= 0f)
+                    {
+                        foreach (var c in coureurs) c.Seabob.Bloque = false;
+                        Etat = EtatCourse.Course;
+                        for (int j = 0; j < NbJoueurs; j++) huds[j].Message("PLOUF !", 1.2f);
+                    }
+                    break;
+
+                case EtatCourse.Course:
+                    Chrono += Time.deltaTime;
+                    MajClassement();
+                    bool tousArrives = true;
+                    foreach (var c in coureurs) if (c.EstJoueur && !c.Fini) tousArrives = false;
+                    if (tousArrives)
+                    {
+                        minuteur += Time.deltaTime;
+                        if (minuteur > 2.5f) Arrivee();
+                    }
+                    else minuteur = 0f;
+                    break;
+
+                case EtatCourse.Arrivee:
+                    minuteur += Time.deltaTime;
+                    MajClassement();
+                    if (!saisie && minuteur > 1.5f && (Input.GetButtonDown("P1_Start") || Input.GetButtonDown("P1_B1")))
+                        AllerAuTitre();
+                    break;
+            }
+        }
+
+        public void LigneFranchie(Coureur c)
+        {
+            if (Etat != EtatCourse.Course || c.Fini) return;
+            if (c.Tour > nbTours)
+            {
+                c.Arriver(Chrono);
+                if (c.EstJoueur)
+                {
+                    MajClassement();
+                    huds[c.Joueur].Message(c.Rang == 1 ? "VICTOIRE !" : "ARRIVÉE !", 3f);
+                    c.GetComponent<PiloteJoueur>().enabled = false;
+                    c.GetComponent<PiloteIA>().enabled = true;  // il finit son tour tout seul
+                }
+            }
+            else if (c.EstJoueur && c.Tour > 1)
+                huds[c.Joueur].Message(c.Tour == nbTours ? "DERNIER TOUR !" : $"TOUR {c.Tour}", 1.6f);
+        }
+
+        public void Annoncer(Coureur c, string texte)
+        {
+            if (c.EstJoueur && Etat == EtatCourse.Course) huds[c.Joueur].Message(texte, 1f);
+        }
+
+        void MajClassement()
+        {
+            Classement.Clear();
+            Classement.AddRange(coureurs);
+            Classement.Sort((a, b) =>
+            {
+                if (a.Fini && b.Fini) return a.TempsArrivee.CompareTo(b.TempsArrivee);
+                if (a.Fini != b.Fini) return a.Fini ? -1 : 1;
+                return b.Distance.CompareTo(a.Distance);
+            });
+            for (int i = 0; i < Classement.Count; i++) Classement[i].Rang = i + 1;
+        }
+
+        public float DistanceMeilleurJoueur()
+        {
+            float meilleur = float.MinValue;
+            foreach (var c in coureurs) if (c.EstJoueur) meilleur = Mathf.Max(meilleur, c.Distance);
+            return meilleur;
+        }
+
+        void Arrivee()
+        {
+            Etat = EtatCourse.Arrivee;
+            minuteur = 0f;
+            MajClassement();
+            var texte = new System.Text.StringBuilder();
+            int meilleurScore = 0;
+            for (int j = 0; j < NbJoueurs; j++)
+            {
+                var c = coureurs[choix[j]];
+                int score = CalculerScore(c);
+                meilleurScore = Mathf.Max(meilleurScore, score);
+                texte.Append(j > 0 ? "     " : "").Append($"J{j + 1} : {score} pts");
+            }
+            foreach (var h in huds) h.Cacher();
+            menus.AfficherResultats(Classement, texte.ToString());
+            EnvoyerScore(meilleurScore);
+        }
+
+        /// <summary>Highscore sur la borne : saisie du pseudo la première fois, envoi direct ensuite.</summary>
+        void EnvoyerScore(int score)
+        {
+            if (Anatidae.HighscoreManager.Instance == null || !Anatidae.HighscoreManager.HasFetchedHighscores) return;
+            if (!Anatidae.HighscoreManager.IsHighscore(score)) return;
+            if (Anatidae.HighscoreManager.PlayerName == null) Anatidae.HighscoreManager.ShowHighscoreInput(score);
+            else StartCoroutine(Anatidae.HighscoreManager.SetHighscore(Anatidae.HighscoreManager.PlayerName, score));
+        }
+
+        /// <summary>Points de place (1er : 6000 … 6e : 1000) + 100 par perle + bonus de temps.</summary>
+        public static int CalculerScore(Coureur c)
+        {
+            int place = (7 - c.Rang) * 1000;
+            int temps = c.Fini ? Mathf.Max(0, 3000 - Mathf.RoundToInt(c.TempsArrivee * 10f)) : 0;
+            return place + c.Perles * 100 + temps;
+        }
+    }
+}

@@ -1,0 +1,234 @@
+using System;
+using UnityEngine;
+
+namespace Plouf
+{
+    /// <summary>
+    /// Le scooter sous-marin : on dirige à gauche et à droite, on pique et on remonte sous l'eau,
+    /// on file à la surface du lagon et on vole quand on jaillit de l'eau.
+    /// Les entrées (Gaz, Direction, Profondeur, Frein) sont écrites par PiloteJoueur ou PiloteIA.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
+    public class Seabob : MonoBehaviour
+    {
+        public const float NiveauMer = 0f;
+
+        [Header("Vitesse (m/s)")]
+        public float vitesseMax = 22f;
+        public float vitesseTurbo = 34f;
+        public float acceleration = 15f;
+        public float freinage = 26f;
+        public float vitesseArriere = 6f;
+
+        [Header("Maniabilité")]
+        public float virage = 95f;          // degrés par seconde
+        public float assietteMax = 40f;     // angle maximal pour piquer ou remonter
+        public float vitesseAssiette = 3.5f;
+        public float adherence = 4f;        // à quel point la trajectoire suit le nez
+        public float graviteAir = 20f;
+
+        [Header("Visuel")]
+        public Transform modele;
+        public Transform jet;
+
+        // entrées
+        [NonSerialized] public float Gaz;
+        [NonSerialized] public float Direction;
+        [NonSerialized] public float Profondeur;   // > 0 : remonter, < 0 : plonger
+        [NonSerialized] public bool Frein;
+        [NonSerialized] public bool Bloque = true;  // pendant le décompte
+        [NonSerialized] public float FacteurVitesse = 1f;
+
+        public float JaugeTurbo { get; private set; }
+        public bool EnTurbo => turboRestant > 0f;
+        public bool EnLAir { get; private set; }
+        public bool AuSol => Time.time - dernierContact < 0.15f;
+        public float VitesseAvant => vitesseAvant;
+        public float Lacet => lacet;
+        public float Assiette => assiette;
+        public Rigidbody Corps => corps;
+
+        /// <summary>Appelé quand le seabob plonge dans l'eau après un saut (force de l'impact).</summary>
+        public event Action<float> Plouf;
+
+        Rigidbody corps;
+        float vitesseAvant;
+        float lacet;
+        float assiette;
+        float roulis;
+        float turboRestant;
+        float dernierContact = -10f;
+        float tremplinJusqua;
+        ParticleSystem bulles;
+        ParticleSystem ecume;
+
+        void Awake()
+        {
+            corps = GetComponent<Rigidbody>();
+            corps.useGravity = false;
+            corps.interpolation = RigidbodyInterpolation.Interpolate;
+            corps.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            corps.constraints = RigidbodyConstraints.FreezeRotation;
+            lacet = transform.eulerAngles.y;
+        }
+
+        void Start()
+        {
+            if (jet != null)
+            {
+                bulles = Effets.Bulles(jet, 40f);
+                ecume = Effets.Ecume(jet);
+            }
+        }
+
+        public void Placer(Vector3 position, Vector3 direction)
+        {
+            direction.y = 0;
+            lacet = Quaternion.LookRotation(direction.normalized).eulerAngles.y;
+            assiette = 0f;
+            vitesseAvant = 0f;
+            turboRestant = 0f;
+            corps.position = position;
+            corps.rotation = Rotation();
+            transform.SetPositionAndRotation(position, Rotation());
+            corps.linearVelocity = Vector3.zero;
+        }
+
+        public void ViderJauge() => JaugeTurbo = 0f;
+
+        public void AjouterJauge(float quantite) => JaugeTurbo = Mathf.Clamp01(JaugeTurbo + quantite);
+
+        /// <summary>Coup de boost (anneau, flèches, turbo).</summary>
+        public void Boost(float duree)
+        {
+            turboRestant = Mathf.Max(turboRestant, duree);
+            vitesseAvant = Mathf.Max(vitesseAvant, vitesseMax);
+        }
+
+        /// <summary>Le joueur appuie sur turbo : consomme un tiers de jauge.</summary>
+        public bool UtiliserTurbo()
+        {
+            if (JaugeTurbo < 0.33f || EnTurbo) return false;
+            JaugeTurbo -= 0.33f;
+            Boost(1.6f);
+            return true;
+        }
+
+        /// <summary>Tremplin : propulse vers le haut.</summary>
+        public void Propulser(float vitesseVerticale)
+        {
+            var v = corps.linearVelocity;
+            v.y = Mathf.Max(v.y, vitesseVerticale);
+            corps.linearVelocity = v;
+            tremplinJusqua = Time.time + 0.5f;
+        }
+
+        /// <summary>Geyser : poussée vers le haut tant qu'on est dedans.</summary>
+        public void Pousser(float acceleration)
+        {
+            var v = corps.linearVelocity;
+            v.y = Mathf.Min(v.y + acceleration * Time.fixedDeltaTime, 14f);
+            corps.linearVelocity = v;
+            tremplinJusqua = Time.time + 0.2f;
+        }
+
+        Quaternion Rotation() => Quaternion.Euler(-assiette, lacet, 0f);
+
+        void FixedUpdate()
+        {
+            float dt = Time.fixedDeltaTime;
+            Vector3 position = corps.position;
+            bool etaitEnLAir = EnLAir;
+            bool dansLEau = position.y < NiveauMer + 0.15f;
+            EnLAir = !dansLEau && !AuSol;
+            var v = corps.linearVelocity;
+
+            // vitesse voulue
+            float vmax = (EnTurbo ? vitesseTurbo : vitesseMax) * FacteurVitesse;
+            float cible = 0f;
+            if (!Bloque)
+            {
+                if (Frein) cible = vitesseAvant > 1f ? 0f : -vitesseArriere;
+                else cible = Gaz * vmax;
+                if (EnTurbo) cible = vmax;
+            }
+            float taux = cible > vitesseAvant ? acceleration * (EnTurbo ? 2.5f : 1f) : (Frein ? freinage : acceleration * 0.6f);
+            if (!dansLEau && AuSol) cible *= 0.4f;  // sur le sable de la plage : ça frotte
+            vitesseAvant = Mathf.MoveTowards(vitesseAvant, cible, taux * dt);
+
+            // direction
+            float sens = vitesseAvant < -0.5f ? -1f : 1f;
+            float maniabilite = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(Mathf.Abs(vitesseAvant) / 8f));
+            lacet += Direction * virage * maniabilite * (EnLAir ? 0.6f : 1f) * sens * dt;
+
+            // assiette : on pique et on remonte sous l'eau, le nez suit la trajectoire en l'air
+            float assietteCible;
+            if (EnLAir)
+            {
+                var plat = new Vector3(v.x, 0, v.z).magnitude;
+                assietteCible = Mathf.Clamp(Mathf.Atan2(v.y, Mathf.Max(plat, 1f)) * Mathf.Rad2Deg, -45f, 45f);
+            }
+            else
+            {
+                assietteCible = Profondeur * assietteMax;
+                if (position.y > NiveauMer - 0.8f) assietteCible = Mathf.Min(assietteCible, 8f);  // à la surface, on reste sur l'eau
+                if (AuSol && assietteCible < 0f) assietteCible *= 0.3f;
+            }
+            assiette = Mathf.Lerp(assiette, assietteCible, 1f - Mathf.Exp(-vitesseAssiette * dt));
+
+            var rotation = Rotation();
+            var avant = rotation * Vector3.forward;
+
+            if (dansLEau)
+            {
+                var voulu = avant * vitesseAvant;
+                v = Vector3.Lerp(v, voulu, 1f - Mathf.Exp(-adherence * dt));
+                // la surface fait plafond, sauf si on remonte très vite (on jaillit) ou qu'on glisse sur un tremplin
+                bool libre = AuSol || Time.time < tremplinJusqua || v.y > 7f;
+                if (!libre && position.y > NiveauMer - 0.1f && v.y > 0f)
+                    v.y = Mathf.Min(v.y, (NiveauMer - 0.1f - position.y) * 6f);
+                if (etaitEnLAir && v.y < -2f)
+                {
+                    Plouf?.Invoke(-v.y);
+                    v.y *= 0.35f;
+                }
+            }
+            else
+            {
+                v += Vector3.down * graviteAir * dt;
+                var plat = new Vector3(avant.x, 0, avant.z).normalized * vitesseAvant;
+                var horizontal = Vector3.Lerp(new Vector3(v.x, 0, v.z), plat, 1f - Mathf.Exp(-1.2f * dt));
+                v = new Vector3(horizontal.x, v.y, horizontal.z);
+                if (AuSol) vitesseAvant = Mathf.MoveTowards(vitesseAvant, 0f, 8f * dt);
+            }
+
+            corps.linearVelocity = v;
+            corps.MoveRotation(rotation);
+            turboRestant -= dt;
+        }
+
+        void Update()
+        {
+            if (modele != null)
+            {
+                float vise = -Direction * 25f * Mathf.Clamp01(Mathf.Abs(vitesseAvant) / 10f);
+                roulis = Mathf.Lerp(roulis, vise, 1f - Mathf.Exp(-6f * Time.deltaTime));
+                modele.localRotation = Quaternion.Euler(0f, 0f, roulis);
+            }
+            if (bulles != null)
+            {
+                var em = bulles.emission;
+                bool sousLEau = transform.position.y < NiveauMer - 0.5f;
+                em.rateOverTime = sousLEau ? 8f + Mathf.Abs(vitesseAvant) * (EnTurbo ? 4f : 2f) : 0f;
+                var em2 = ecume.emission;
+                em2.rateOverTime = (!sousLEau && !EnLAir && Mathf.Abs(vitesseAvant) > 3f) ? 30f : 0f;
+            }
+        }
+
+        void OnCollisionStay(Collision collision)
+        {
+            foreach (var contact in collision.contacts)
+                if (contact.normal.y > 0.35f) { dernierContact = Time.time; break; }
+        }
+    }
+}

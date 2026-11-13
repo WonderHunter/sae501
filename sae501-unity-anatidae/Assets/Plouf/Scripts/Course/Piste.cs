@@ -1,0 +1,157 @@
+using System;
+using UnityEngine;
+
+namespace Plouf
+{
+    // Données exportées par crea/outils/niveau_lagon.py (mode "export"), en coordonnées Blender.
+    [Serializable] public class ZoneDonnees { public string nom; public float debut, fin; }
+    [Serializable] public class AnneauDonnees { public float[] centre, direction; public float rayon; }
+    [Serializable] public class FlecheDonnees { public float[] centre, direction; public float longueur; }
+    [Serializable] public class GeyserDonnees { public float[] pied; public float hauteur; }
+
+    [Serializable]
+    public class DonneesPiste
+    {
+        public string nom;
+        public float longueur, largeur, pas;
+        public float[] points;
+        public float[] s_points;
+        public ZoneDonnees[] zones;
+        public AnneauDonnees[] anneaux;
+        public AnneauDonnees cerceau;
+        public FlecheDonnees[] fleches;
+        public float[] perles;
+        public GeyserDonnees geyser;
+    }
+
+    /// <summary>Le tracé de la course : centre de la piste, direction, avancement le long du tour.</summary>
+    public class Piste : MonoBehaviour
+    {
+        public TextAsset fichier;
+
+        public static Piste Instance { get; private set; }
+        public DonneesPiste Donnees { get; private set; }
+        public Vector3[] Points { get; private set; }
+        public float Longueur { get; private set; }
+        public float Largeur { get; private set; }
+        public float Pas { get; private set; }
+
+        /// <summary>Blender (x, y, z), z en haut → Unity (−x, z, −y), y en haut.</summary>
+        public static Vector3 Convertir(float x, float y, float z) => new Vector3(-x, z, -y);
+        public static Vector3 Convertir(float[] t, int i = 0) => Convertir(t[i], t[i + 1], t[i + 2]);
+
+        void Awake()
+        {
+            Instance = this;
+            Charger();
+        }
+
+        public void Charger()
+        {
+            if (Donnees != null || fichier == null) return;
+            Donnees = JsonUtility.FromJson<DonneesPiste>(fichier.text);
+            int n = Donnees.points.Length / 3;
+            Points = new Vector3[n];
+            for (int i = 0; i < n; i++) Points[i] = Convertir(Donnees.points, i * 3);
+            Longueur = Donnees.longueur;
+            Largeur = Donnees.largeur;
+            Pas = Donnees.pas;
+        }
+
+        public float Boucler(float s) => Mathf.Repeat(s, Longueur);
+
+        public Vector3 Centre(float s)
+        {
+            float f = Boucler(s) / Pas;
+            int i = Mathf.FloorToInt(f) % Points.Length;
+            return Vector3.Lerp(Points[i], Points[(i + 1) % Points.Length], f - Mathf.Floor(f));
+        }
+
+        /// <summary>Direction de la piste en 3D (elle monte et descend).</summary>
+        public Vector3 Tangente(float s) => (Centre(s + 2f) - Centre(s - 2f)).normalized;
+
+        public Vector3 TangentePlate(float s)
+        {
+            var t = Tangente(s);
+            t.y = 0;
+            return t.normalized;
+        }
+
+        /// <summary>Vers la droite de la piste, à l'horizontale.</summary>
+        public Vector3 Droite(float s) => Vector3.Cross(Vector3.up, TangentePlate(s)).normalized;
+
+        public Vector3 Position(float s, float decalage = 0f, float hauteur = 0f) =>
+            Centre(s) + Droite(s) * decalage + Vector3.up * hauteur;
+
+        /// <summary>Avancement (en m) du point le plus proche, cherché autour de l'avancement précédent.</summary>
+        public float Projeter(Vector3 p, float precedent, float fenetre = 40f)
+        {
+            int n = Points.Length;
+            int centre = Mathf.RoundToInt(Boucler(precedent) / Pas);
+            int demi = Mathf.CeilToInt(fenetre / Pas);
+            int meilleur = centre;
+            float mieux = float.MaxValue;
+            for (int k = -demi; k <= demi; k++)
+            {
+                int i = ((centre + k) % n + n) % n;
+                float d = (Points[i] - p).sqrMagnitude;
+                if (d < mieux) { mieux = d; meilleur = i; }
+            }
+            return Affiner(p, meilleur);
+        }
+
+        /// <summary>Avancement du point le plus proche sur tout le tour (pour un replacement).</summary>
+        public float ProjeterPartout(Vector3 p)
+        {
+            int meilleur = 0;
+            float mieux = float.MaxValue;
+            for (int i = 0; i < Points.Length; i++)
+            {
+                float d = (Points[i] - p).sqrMagnitude;
+                if (d < mieux) { mieux = d; meilleur = i; }
+            }
+            return Affiner(p, meilleur);
+        }
+
+        float Affiner(Vector3 p, int i)
+        {
+            int n = Points.Length;
+            var a = Points[i];
+            var b = Points[(i + 1) % n];
+            var ab = b - a;
+            float t = Mathf.Clamp01(Vector3.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-4f));
+            if (t <= 0f)
+            {
+                var c = Points[(i - 1 + n) % n];
+                var ca = a - c;
+                float t2 = Mathf.Clamp01(Vector3.Dot(p - c, ca) / Mathf.Max(ca.sqrMagnitude, 1e-4f));
+                return Boucler((i - 1 + t2) * Pas);
+            }
+            return Boucler((i + t) * Pas);
+        }
+
+        /// <summary>Écart horizontal entre un point et le centre de la piste.</summary>
+        public float EcartHorizontal(Vector3 p, float s)
+        {
+            var d = p - Centre(s);
+            d.y = 0;
+            return d.magnitude;
+        }
+
+        public string Zone(float s)
+        {
+            float f = Boucler(s) / Longueur;
+            foreach (var z in Donnees.zones)
+                if (f >= z.debut && f < z.fin) return z.nom;
+            return Donnees.zones[0].nom;
+        }
+
+        void OnDrawGizmos()
+        {
+            if (Points == null) { Charger(); if (Points == null) return; }
+            Gizmos.color = Color.yellow;
+            for (int i = 0; i < Points.Length; i += 2)
+                Gizmos.DrawLine(Points[i], Points[(i + 2) % Points.Length]);
+        }
+    }
+}

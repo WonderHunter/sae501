@@ -1,0 +1,113 @@
+using UnityEngine;
+
+namespace Plouf
+{
+    /// <summary>Un participant : où il en est sur le tour, ses tours, ses perles, son rang. Le replace s'il se perd.</summary>
+    [RequireComponent(typeof(Seabob))]
+    public class Coureur : MonoBehaviour
+    {
+        public string nom = "Poisson-globe";
+        public Color couleur = Color.yellow;
+
+        public Seabob Seabob { get; private set; }
+        public float S { get; private set; }            // avancement sur le tour (m)
+        public int Tour { get; private set; }           // 0 avant la ligne, 1..N en course, N+1 arrivé
+        public bool Fini { get; private set; }
+        public float TempsArrivee { get; private set; }
+        public int Perles { get; set; }
+        public int Rang { get; set; }
+        public int Joueur { get; set; } = -1;           // -1 : adversaire, 0 : J1, 1 : J2
+        public bool HorsPiste { get; private set; }
+        public bool MauvaisSens { get; private set; }
+        public float FacteurPilote { get; set; } = 1f;
+
+        public bool EstJoueur => Joueur >= 0;
+        public float Distance => (Tour - 1) * Piste.Instance.Longueur + S;
+
+        bool miParcours;
+        float sSur;               // dernier avancement où l'on était bien sur la piste
+        float tempsCoince;
+        float tempsMauvaisSens;
+
+        void Awake() => Seabob = GetComponent<Seabob>();
+
+        /// <summary>Place le coureur sur la grille de départ.</summary>
+        public void Preparer(float s, float decalage)
+        {
+            var piste = Piste.Instance;
+            S = piste.Boucler(s);
+            sSur = S;
+            Tour = 0;
+            Fini = false;
+            Perles = 0;
+            miParcours = false;
+            Seabob.ViderJauge();
+            Seabob.Placer(PositionSure(S, decalage), piste.TangentePlate(S));
+        }
+
+        Vector3 PositionSure(float s, float decalage)
+        {
+            var p = Piste.Instance.Position(s, decalage, 1.3f);
+            p.y = Mathf.Min(p.y, Seabob.NiveauMer - 0.15f);
+            return p;
+        }
+
+        public void Replacer()
+        {
+            var piste = Piste.Instance;
+            float s = piste.Boucler(sSur - 3f);
+            Seabob.Placer(PositionSure(s, 0f), piste.TangentePlate(s));
+            S = s;
+            tempsCoince = 0f;
+        }
+
+        void FixedUpdate()
+        {
+            var piste = Piste.Instance;
+            if (piste == null) return;
+            float L = piste.Longueur;
+            float avant = S;
+            S = piste.Projeter(transform.position, S);
+
+            // passage de la ligne (dans un sens ou dans l'autre)
+            if (avant > L - 40f && S < 40f)
+            {
+                if (miParcours || Tour == 0)
+                {
+                    Tour++;
+                    miParcours = false;
+                    var course = Course.Instance;
+                    if (course != null) course.LigneFranchie(this);
+                }
+            }
+            else if (avant < 40f && S > L - 40f && Tour > 0)
+            {
+                Tour--;
+                miParcours = true;
+            }
+            if (S > L * 0.4f && S < L * 0.6f) miParcours = true;
+
+            float ecart = piste.EcartHorizontal(transform.position, S);
+            HorsPiste = ecart > piste.Largeur / 2f + 5f;
+            if (ecart < piste.Largeur / 2f) sSur = S;
+            Seabob.FacteurVitesse = FacteurPilote * (HorsPiste ? 0.65f : 1f);
+
+            // mauvais sens
+            float allure = Vector3.Dot(Seabob.Corps.linearVelocity, piste.Tangente(S));
+            tempsMauvaisSens = allure < -4f ? tempsMauvaisSens + Time.fixedDeltaTime : 0f;
+            MauvaisSens = tempsMauvaisSens > 1.2f;
+
+            // perdu ou coincé : on le replace
+            bool coince = !Seabob.Bloque && Seabob.Gaz > 0.5f && Seabob.Corps.linearVelocity.magnitude < 1.5f;
+            tempsCoince = coince ? tempsCoince + Time.fixedDeltaTime : 0f;
+            if (ecart > 45f || transform.position.y < -70f || tempsCoince > (EstJoueur ? 4f : 2.5f)) Replacer();
+            if (!EstJoueur && MauvaisSens && tempsMauvaisSens > 3f) Replacer();
+        }
+
+        public void Arriver(float temps)
+        {
+            Fini = true;
+            TempsArrivee = temps;
+        }
+    }
+}

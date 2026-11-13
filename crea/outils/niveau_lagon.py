@@ -1003,6 +1003,96 @@ def poser(groupe, nom, c, s, u, roulis=0.0, surface=False, hauteur=0.0, tangage=
 
 
 # ---------------------------------------------------------------------------
+# Export vers le jeu Unity (mode "export")
+# ---------------------------------------------------------------------------
+ALTITUDES = [(-30, "BFA77C"), (-10, "D2B888"), (-2, "DFC796"), (0.3, "F6E2B4"), (1.4, "FFF2D2"), (2.7, "FFF2D2"), (3.5, "4CC46E"),
+             (14, "2FA65A"), (20, "3A8F55"), (24, "6E4C7E"), (40, "54386A"), (64, "3E2A55")]
+EAU = [(0.0, "3DF2E0"), (0.1, "14DCE0"), (0.3, "0DBFE0"), (0.55, "0A8FD0"), (1.0, "083F96")]
+
+
+def _interpoler(etapes, x):
+    if x <= etapes[0][0]:
+        return A.couleur(etapes[0][1])[:3]
+    for (x0, c0), (x1, c1) in zip(etapes, etapes[1:]):
+        if x <= x1:
+            t = (x - x0) / (x1 - x0)
+            a, b = A.couleur(c0), A.couleur(c1)
+            return tuple(a[k] + (b[k] - a[k]) * t for k in range(3))
+    return A.couleur(etapes[-1][1])[:3]
+
+
+def colorer_sommets(obj, fonction):
+    """Attribut 'Col' par sommet : fonction(index, position) -> (r, g, b, a) linéaires."""
+    me = obj.data
+    if "Col" in me.color_attributes:
+        me.color_attributes.remove(me.color_attributes["Col"])
+    attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+    valeurs = []
+    for v in me.vertices:
+        valeurs.extend(fonction(v.index, v.co))
+    attr.data.foreach_set("color", valeurs)
+
+
+def couleur_sol(co):
+    z = co.z + 1.2 * noise.noise(Vector((co.x * 0.08, co.y * 0.08, 0.3)))
+    return _interpoler(ALTITUDES, z) + (0.0,)
+
+
+def couleur_eau(prof):
+    """Couleur et opacité de l'eau selon la profondeur ; écume blanche là où c'est très peu profond."""
+    f = lisse((prof - 0.3) / 11.7)
+    r, g, b = _interpoler(EAU, f)
+    a = 0.55 + 0.43 * f
+    ecume = max(0.0, min(1.0, 1 - (prof - 0.05) / 0.4))
+    return (r + (1 - r) * ecume, g + (1 - g) * ecume, b + (1 - b) * ecume, max(a, 0.9 * ecume))
+
+
+def exporter(c, dossier, anneaux, s_cerceau, fleches, lignes_perles, p_geyser):
+    import export_unity as X
+    scene = bpy.context.scene
+    terrain, fond_loin = scene.objects["Terrain"], scene.objects["Fond lointain"]
+    colorer_sommets(terrain, lambda i, co: couleur_sol(co))
+    colorer_sommets(fond_loin, lambda i, co: _interpoler(ALTITUDES, -29.5) + (0.0,))
+    for nom in ("Eau", "Ocean"):
+        obj = scene.objects[nom]
+        prof = [0.0] * len(obj.data.vertices)
+        obj.data.attributes["profondeur"].data.foreach_get("value", prof)
+        colorer_sommets(obj, lambda i, co: couleur_eau(prof[i]))
+    speciaux = [terrain, fond_loin, scene.objects["Eau"], scene.objects["Ocean"]]
+    exclus = {"Brume", "Perles"}
+    autres = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and o not in speciaux and o.name not in exclus
+              and o.get("perso") not in ("rayon", "brume")]
+    prets = X.preparer(autres)
+    for o in speciaux:
+        X.un_seul_materiau(o)
+    X.exporter_fbx(prets + speciaux, os.path.join(dossier, "Modeles", "Niveaux", "volcan_plouf.fbx"))
+
+    def v(p):
+        return [round(p[0], 3), round(p[1], 3), round(p[2], 3)]
+
+    donnees = {
+        "nom": NOM,
+        "repere": "Blender (x, y, z), z vers le haut ; niveau de la mer z = 0",
+        "longueur": round(c.longueur, 3),
+        "largeur": c.largeur,
+        "pas": round(c.pas, 5),
+        "points": [k for p in c.points for k in v(p)],  # x, y, z à la suite (JsonUtility ne lit pas les listes de listes)
+        "s_points": [round(s, 2) for s in c.s_points],
+        "zones": [{"nom": nom, "debut": round(d, 4), "fin": round(f, 4)} for nom, d, f in c.bornes()],
+        "anneaux": [{"centre": v(c.position(s, u, h)), "direction": v(c.tangente(s)), "rayon": 4.4} for s, h, u in anneaux],
+        "cerceau": {"centre": v(c.position(s_cerceau, 0, 7.5)), "direction": v(c.tangente(s_cerceau)), "rayon": 7.5},
+        "fleches": [{"centre": v(c.position(s + 2.8, 0, 0.3)), "direction": v(c.tangente(s + 2.8)), "longueur": 9.0} for s in fleches],
+        "perles": [x for s, u, h in lignes_perles for k in range(5) for x in v(c.position(s + k * 2.6, u, h))],
+        "geyser": {"pied": v(p_geyser), "hauteur": round(min(26.0, -p_geyser.z - 1.5), 2)},
+    }
+    chemin = os.path.join(dossier, "Donnees", "volcan_plouf.json")
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    with open(chemin, "w", encoding="utf-8") as f:
+        json.dump(donnees, f)
+    info("export", chemin)
+
+
+# ---------------------------------------------------------------------------
 # Vues
 # ---------------------------------------------------------------------------
 def viser(cam, position, cible):
@@ -1017,6 +1107,9 @@ def main():
     dossier = os.path.abspath(args[0])  # sinon Blender part de la racine du disque pour les images
     vues = args[1].split(",") if len(args) > 1 and args[1] else ["plan", "aerienne", "lagon", "saut", "faille"]
     rapide = "rapide" in args[2:]
+    export = "export" in vues  # dossier = Assets/Plouf du projet Unity
+    if export:
+        D.QUALITE = 0.5
     os.makedirs(dossier, exist_ok=True)
     hasard = random.Random(2026)
 
@@ -1031,7 +1124,7 @@ def main():
     lumiere_monde = ciel(scene)
     lampe = soleil(scene)
     volume, cube = brume(scene)
-    opacite = relief_et_eau()
+    opacite = relief_et_eau(pas=3.0 if export else 2.0)
     info("relief et eau")
     piste(c)
     depart(c)
@@ -1040,10 +1133,12 @@ def main():
                      (sp[6] + 22, 4.5, 0), (sp[7] + 2, 4.5, 0), (sp[7] + 14, 4.5, 0)]   # la remontée
     anneaux_turbo(c, liste_anneaux)
     cerceau_saut(c, sp[9] + 4)
-    fleches_turbo(c, [sp[2] - 6, sp[12] - 4, sp[14] + 2, sp[17] - 4])
+    fleches = [sp[2] - 6, sp[12] - 4, sp[14] + 2, sp[17] - 4]
+    fleches_turbo(c, fleches)
     p_geyser = geyser(c, sp[6] + 6, hasard)
-    perles(c, [(sp[1] + 10, 3.5, 1.8), (sp[3] - 4, -4.0, 1.8), (sp[5] + 18, 0.0, 9.0), (sp[11] + 4, -3.5, 1.4), (sp[13] + 6, 3.0, 1.4),
-               (sp[16] + 6, -3.0, 1.8)])
+    lignes_perles = [(sp[1] + 10, 3.5, 1.8), (sp[3] - 4, -4.0, 1.8), (sp[5] + 18, 0.0, 9.0), (sp[11] + 4, -3.5, 1.4), (sp[13] + 6, 3.0, 1.4),
+                     (sp[16] + 6, -3.0, 1.8)]
+    perles(c, lignes_perles)
     info("piste")
 
     # endroits à garder libres pour les caméras
@@ -1061,6 +1156,9 @@ def main():
     vise_lagon = Vector((peloton.x, peloton.y, 1.0)).lerp(Vector((VOLCAN.x, VOLCAN.y, RIM)), 0.22)
     reperes = decorer(c, hasard, reserves=[(cam_saut.x, cam_saut.y, 6.0), (cam_lagon.x, cam_lagon.y, 5.0)])
     info("decor")
+    if export:
+        exporter(c, dossier, liste_anneaux, sp[9] + 4, fleches, lignes_perles, p_geyser)
+        return
     groupes = construire_coureurs(scene)
     info("coureurs")
     A.reglages(scene, 1920, 1080)

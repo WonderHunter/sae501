@@ -158,6 +158,13 @@ def _matrice(centre, rotation, echelle):
     return Matrix.Translation(Vector(centre)) @ _rotation(rotation) @ Matrix.Diagonal((echelle[0], echelle[1], echelle[2], 1.0))
 
 
+QUALITE = 1.0  # < 1 : moins de segments par forme (export vers le jeu)
+
+
+def _seg(n, mini=6):
+    return max(mini, int(round(n * QUALITE)))
+
+
 def vers(direction):
     """Rotation qui amène l'axe Z sur 'direction'."""
     return HAUT.rotation_difference(Vector(direction).normalized())
@@ -189,12 +196,14 @@ class Lot:
 
     def sphere(self, m, centre, rayon, echelle=(1, 1, 1), rotation=None, segments=16, anneaux=8):
         bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=anneaux, radius=rayon, matrix=_matrice(centre, rotation, echelle))
+        bmesh.ops.create_uvsphere(bm, u_segments=_seg(segments), v_segments=_seg(anneaux, 4), radius=rayon,
+                                  matrix=_matrice(centre, rotation, echelle))
         self._ajouter(bm, m)
 
     def ico(self, m, centre, rayon, echelle=(1, 1, 1), rotation=None, subdivisions=2, bosses=0.0, graine=0.0):
         bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=subdivisions, radius=rayon, matrix=_matrice(centre, rotation, echelle))
+        bmesh.ops.create_icosphere(bm, subdivisions=subdivisions if QUALITE >= 1 else max(1, subdivisions - 1), radius=rayon,
+                                   matrix=_matrice(centre, rotation, echelle))
         c, g = Vector(centre), Vector((graine, graine, graine))
         self._ajouter(bm, m, (lambda co: c + (co - c) * (1 + bosses * noise.noise((co - c) * (1.3 / rayon) + g))) if bosses else None)
 
@@ -202,7 +211,7 @@ class Lot:
         """Cône (ou cylindre) du point a au point b."""
         a, b = Vector(a), Vector(b)
         bm = bmesh.new()
-        bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segments, radius1=r1, radius2=r2,
+        bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=_seg(segments, 5), radius1=r1, radius2=r2,
                               depth=(b - a).length, matrix=_matrice((a + b) / 2, vers(b - a), (1, 1, 1)))
         self._ajouter(bm, m)
 
@@ -214,7 +223,8 @@ class Lot:
     def tore(self, m, centre, grand, petit, direction=(0, 0, 1), segments=(32, 8)):
         """Anneau (tore) dont l'axe pointe vers 'direction'."""
         rot = vers(direction).to_matrix()
-        base, (na, nb), c = len(self.sommets), segments, Vector(centre)
+        base, c = len(self.sommets), Vector(centre)
+        na, nb = _seg(segments[0], 8), _seg(segments[1], 4)
         for i in range(na):
             a = 2 * math.pi * i / na
             for j in range(nb):

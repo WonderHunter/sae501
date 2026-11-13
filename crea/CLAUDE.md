@@ -170,6 +170,47 @@ Retouches déjà faites, à ne pas défaire :
   - L'**eau** est une grille à z = 0 qui porte un attribut `profondeur`. Sa couleur, son opacité et l'écume (là où c'est très peu profond : plage, récif) en dépendent. La couleur de l'eau n'est **pas éclairée** (émission), seuls les reflets le sont, et ce qu'on voit à travers est **filtré** en turquoise (Transparent BSDF coloré). L'opacité se règle par vue (nœud `Opacite`) : 0,98 pour les vues rasantes, 0,5 pour le plan (pour voir la piste sous l'eau).
   - La brume d'eau (cube de volume) n'est allumée que pour les vues sous l'eau.
 
+## Le prototype Unity (`../sae501-unity-anatidae/`)
+
+- Commencé le 2026-11-13 : un **prototype jouable** de Volcan Plouf, fait avec les modèles de `crea/`. Le projet Unity est le toolkit Anatidae (Unity 6.3 LTS `6000.3.24f1`, Built-in Render Pipeline, ancien Input Manager, cible Web). Le package **Pipeline** (`com.unity.pipeline`) y est installé pour piloter l'Editor avec le CLI `unity`.
+- **Tout le jeu est dans `Assets/Plouf/`.** On ne touche pas à `Assets/Anatidae/` ni à TextMesh Pro :
+
+  | Dossier | Contenu |
+  |---|---|
+  | `Modeles/Coureurs/` | les 6 persos sur leur seabob, un FBX chacun (16 000 à 21 000 triangles) |
+  | `Modeles/Niveaux/` | `volcan_plouf.fbx` (26 objets, environ 720 000 triangles) |
+  | `Donnees/` | `volcan_plouf.json` : tracé, anneaux, cerceau, flèches, perles, geyser (coordonnées Blender) |
+  | `Shaders/` | `CouleursSommets` (couleurs cuites dans les sommets, alpha = émission) et `Eau` |
+  | `Materiaux/`, `Scenes/` | créés par le script d'éditeur ; la scène est `Scenes/Course_VolcanPlouf.unity` |
+  | `Scripts/Course/` | `Piste` (lit le JSON), `Coureur` (tours, replacement), `Course` (titre, décompte, classement, score) |
+  | `Scripts/Pilotage/` | `Seabob` (physique), `PiloteJoueur` (commandes de la borne), `PiloteIA` |
+  | `Scripts/Bonus/` | anneaux, flèches, perles, tremplin, cerceau, geyser |
+  | `Scripts/Camera/` | `CameraPoursuite`, `Ambiance` (brouillard bleu quand la caméra passe sous l'eau) |
+  | `Scripts/Interface/` | `Hud`, `Menus`, `Ui` (interface fabriquée par code) |
+  | `Scripts/Effets/` | bulles, écume, gerbes d'eau |
+  | `Scripts/Editor/` | `ConstructeurScene` : menu **Plouf > Construire la scène de course** |
+
+- **De Blender à Unity** (depuis `crea/`) :
+  ```powershell
+  & $blender -b -P outils\export_unity.py -- coureurs ..\sae501-unity-anatidae\Assets\Plouf\Modeles\Coureurs
+  & $blender -b -P outils\niveau_lagon.py -- ..\sae501-unity-anatidae\Assets\Plouf export
+  ```
+  Puis, dans Unity : **Plouf > Construire la scène de course**. Ça règle l'import des FBX et crée les matériaux, puis reconstruit la scène et la met en tête du build. On peut le relancer après chaque export.
+  - Les couleurs sont **cuites dans les sommets** (les dégradés et la nacre de Blender ne passent pas en FBX) : un seul matériau par objet. Les faces transparentes (bulles, verres) sont retirées.
+  - En mode `export`, `decor.QUALITE = 0.5` divise par deux les segments du décor. Le sol et l'eau passent sur une grille de 3 m.
+  - **Repère** : Unity = (−x, z, −y) par rapport à Blender (`Piste.Convertir`). Les persos regardent vers +Z.
+- **Le jeu** :
+  - **Commandes** (borne) : le stick dirige (gauche/droite) et fait monter ou plonger (haut/bas). B1 accélère, B2 freine ou recule, B3 lance le turbo (un tiers de jauge), B4 replace sur la piste. Au clavier, J1 joue avec ZQSD/WASD et F G H R, J2 avec les flèches et le pavé 1 2 3 4.
+  - **Écran titre** : les adversaires font la course en fond. On choisit son perso au stick, START J2 fait rejoindre le 2e joueur (écran partagé haut/bas), START J1 lance la course.
+  - **Course** : 3 tours, 6 coureurs. Les joueurs partent à l'arrière de la grille. Les perles remplissent la jauge de turbo. Le tremplin propulse dans le cerceau, le geyser pousse vers le haut. Le seabob est replacé automatiquement s'il se perd ou reste coincé.
+  - **Score** : points de place (1er 6 000 … 6e 1 000), plus 100 par perle, plus un bonus de temps. Il est envoyé au highscore Anatidae (`GameName = "VolcanPlouf"`).
+  - **Testé en Play mode** (2026-11-13) : titre, décompte, course complète en pilote automatique (environ 75 s pour 3 tours), écran des résultats et écran partagé. Seule erreur dans la console : le 404 du serveur de highscores, normal hors de la borne.
+- **À faire** : réglages de pilotage avec une vraie manette, son, choix du perso plus visuel, passe low-poly (le niveau est trop lourd pour la borne), test du build WebGL.
+- **Pièges** :
+  - Un script de bonus a `[RequireComponent(typeof(Collider))]` : il faut ajouter le collider **avant** le script, sinon `AddComponent` renvoie `null`.
+  - `unity command script eval` : les longs bouts de C# passent mieux par `--file`. Après une recompilation, attendre `unity status --until-ready` avant la commande suivante.
+  - Pour tester sans manette : lancer la course par réflexion (`Course.Lancer`) et passer le joueur en `PiloteIA`.
+
 ## Inspirations (`../inspirations/`)
 
 Ce sont des images de référence données par l'équipe pour les niveaux et le seabob :
@@ -191,7 +232,8 @@ Tout se génère en ligne de commande avec **Blender 5.2** (moteur EEVEE). L'ex�
 | `generer.py` | point d'entrée pour les persos et le seabob |
 | `decor.py` | décor des niveaux (coraux, algues, rochers, maisons, canard, poissons, bulles, rayons de lumière ; et pour les tropiques : palmiers, buissons, tortue, paillote, nuages, éclaboussures, sillage d'écume, anémones lumineuses, bouées-anneaux) regroupé avec la classe `Lot` |
 | `niveau.py` | le circuit Récif Bonbon : tracé, piste, départ, turbos, perles, décor, coureurs et vues |
-| `niveau_lagon.py` | le circuit Volcan Plouf : tracé 3D, relief, eau, piste de sable, volcan, île, décor, coureurs et vues (`rapide` en 3e argument : 960x540, 16 échantillons, pour caler les caméras) |
+| `niveau_lagon.py` | le circuit Volcan Plouf : tracé 3D, relief, eau, piste de sable, volcan, île, décor, coureurs et vues (`rapide` en 3e argument : 960x540, 16 échantillons, pour caler les caméras ; `export` comme vue : FBX et JSON pour Unity) |
+| `export_unity.py` | export vers Unity : couleurs cuites dans les sommets, un seul matériau, FBX ; mode `coureurs` (les 6 persos sur leur seabob) |
 | `planche.ps1` | planche de présentation d'un perso ou du seabob |
 | `planche_seabob.ps1` | planche des 6 prises |
 | `hud.ps1` | maquette d'écran de jeu |
@@ -249,5 +291,6 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
    - valider les poignées au bout des ailerons du seabob ;
    - valider le niveau Récif Bonbon et son nom ;
    - valider le niveau Volcan Plouf et son nom.
-2. Après validation, faire la **passe low-poly** des 6 persos et du seabob : 2 000 à 3 000 triangles, un seul matériau, export FBX, import dans le projet Unity (`../anatidae-toolkit/`), dans un dossier dédié au jeu.
-3. **À côté** : l'API PHP du TD VPS (séance 3) n'a jamais été mise sur le VPS (erreur 404 le 2026-11-06). C'est à relancer si le sujet revient. C'est l'utilisateur qui tape lui-même son mot de passe.
+2. Le **prototype Unity** de Volcan Plouf tourne (voir plus haut) ; à faire tester par l'équipe.
+3. Après validation, faire la **passe low-poly** des 6 persos et du seabob : 2 000 à 3 000 triangles, un seul matériau, export FBX, import dans le projet Unity (`../anatidae-toolkit/`), dans un dossier dédié au jeu.
+4. **À côté** : l'API PHP du TD VPS (séance 3) n'a jamais été mise sur le VPS (erreur 404 le 2026-11-06). C'est à relancer si le sujet revient. C'est l'utilisateur qui tape lui-même son mot de passe.

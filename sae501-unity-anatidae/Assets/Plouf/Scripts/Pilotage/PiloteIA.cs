@@ -1,0 +1,70 @@
+using UnityEngine;
+
+namespace Plouf
+{
+    /// <summary>Adversaire : vise un point devant lui sur la piste, avec un petit écart qui varie, et utilise son turbo.</summary>
+    public class PiloteIA : MonoBehaviour
+    {
+        [Tooltip("Part de la vitesse maximale (0,85 = prudent, 1 = à fond)")]
+        [Range(0.7f, 1.05f)] public float talent = 0.92f;
+
+        Seabob seabob;
+        Coureur coureur;
+        float graine;
+        float prochainTurbo;
+
+        void Awake()
+        {
+            seabob = GetComponent<Seabob>();
+            coureur = GetComponent<Coureur>();
+            graine = Random.value * 100f;
+        }
+
+        void OnDisable()
+        {
+            if (seabob == null) return;
+            seabob.Gaz = 0f;
+            seabob.Direction = 0f;
+            seabob.Profondeur = 0f;
+        }
+
+        void FixedUpdate()
+        {
+            var piste = Piste.Instance;
+            if (piste == null) return;
+            float vitesse = Mathf.Max(seabob.VitesseAvant, 8f);
+            float avance = 9f + vitesse * 0.5f;
+            float decalage = (Mathf.PerlinNoise(graine, Time.time * 0.07f) - 0.5f) * 9f;
+            var cible = piste.Position(coureur.S + avance, decalage, 1.3f);
+            var vers = cible - transform.position;
+
+            var avantPlat = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+            float angle = Vector3.SignedAngle(avantPlat, Vector3.ProjectOnPlane(vers, Vector3.up), Vector3.up);
+            seabob.Direction = Mathf.Clamp(angle / 22f, -1f, 1f);
+
+            float plat = new Vector2(vers.x, vers.z).magnitude;
+            float angleVertical = Mathf.Atan2(vers.y, plat) * Mathf.Rad2Deg;
+            seabob.Profondeur = Mathf.Clamp(angleVertical / seabob.assietteMax * 1.5f, -1f, 1f);
+
+            seabob.Gaz = Mathf.Abs(angle) > 55f ? 0.55f : 1f;
+            seabob.Frein = false;
+
+            // l'élastique : les adversaires attendent un peu les joueurs ou les rattrapent
+            float facteur = talent;
+            var course = Course.Instance;
+            if (course != null && course.AvecJoueurs)
+            {
+                float ecart = coureur.Distance - course.DistanceMeilleurJoueur();
+                if (ecart > 60f) facteur *= 0.88f;
+                else if (ecart < -80f) facteur *= 1.07f;
+            }
+            coureur.FacteurPilote = facteur;
+
+            if (seabob.JaugeTurbo > 0.4f && Time.time > prochainTurbo && Mathf.Abs(angle) < 10f)
+            {
+                seabob.UtiliserTurbo();
+                prochainTurbo = Time.time + Random.Range(3f, 8f);
+            }
+        }
+    }
+}

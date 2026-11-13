@@ -6,6 +6,11 @@ __pycache__/
 *.blend1
 *.blend2
 
+# éditeurs de code
+.vs/
+.vscode/
+.idea/
+
 # système
 Thumbs.db
 desktop.ini
