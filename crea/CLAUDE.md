@@ -31,6 +31,7 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
   1. **Concept** : rendu propre, poids libre (7 500 à 10 000 triangles, plusieurs matériaux). On le montre et on attend la validation.
   2. **Version jeu (low-poly)** : seulement après validation. Cible : **2 000 à 3 000 triangles, un seul objet, un seul matériau** (un appel de dessin par perso), export FBX, import dans Unity.
 - Aucun nom de marque dans le jeu : le seabob n'affiche aucun logo.
+- **Git** : le repo est `WonderHunter/sae501` (privé), avec ce contenu dans `crea/`. **Interdiction de signer les commits ou les PR par Claude** : pas de `Co-Authored-By`, pas de « Generated with Claude Code ».
 
 ## Direction artistique
 
