@@ -90,6 +90,93 @@ namespace Plouf
             ps.Play();
         }
 
+        // -----------------------------------------------------------------
+        // Capacités
+        // -----------------------------------------------------------------
+        static ParticleSystem Eclat(string nom, Vector3 position, Color couleur, int nombre, float vitesse, float taille, float gravite)
+        {
+            var ps = Creer(nom, null, position, Quaternion.identity);
+            var main = ps.main;
+            main.duration = 0.2f;
+            main.loop = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(vitesse * 0.5f, vitesse);
+            main.startSize = new ParticleSystem.MinMaxCurve(taille * 0.5f, taille);
+            main.startColor = couleur;
+            main.gravityModifier = gravite;
+            main.stopAction = ParticleSystemStopAction.Destroy;
+            var forme = ps.shape;
+            forme.shapeType = ParticleSystemShapeType.Sphere;
+            forme.radius = 0.4f;
+            var em = ps.emission;
+            em.rateOverTime = 0f;
+            em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)nombre) });
+            var taillePs = ps.sizeOverLifetime;
+            taillePs.enabled = true;
+            taillePs.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0f));
+            ps.Play();
+            return ps;
+        }
+
+        /// <summary>Impact d'une attaque (étoiles jaunes, ou roses pour le bisou).</summary>
+        public static void Paf(Vector3 position, Color couleur) => Eclat("Paf", position, couleur, 18, 7f, 0.55f, 0.3f);
+
+        /// <summary>Nuage de bulles quand la pieuvre disparaît ou réapparaît.</summary>
+        public static void Pouf(Vector3 position) => Eclat("Pouf", position, Bulle, 40, 4f, 0.7f, -0.3f);
+
+        /// <summary>Jet d'eau du poisson-clown, vers l'avant du coureur (à arrêter avec Arreter).</summary>
+        public static ParticleSystem Jet(Transform coureur)
+        {
+            var ps = Creer("Jet d'eau", coureur, Vector3.zero, Quaternion.identity);
+            var main = ps.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.65f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(30f, 38f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.35f, 1f);
+            main.startColor = new Color(0.8f, 0.97f, 1f, 0.85f);
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 600;
+            var forme = ps.shape;
+            forme.shapeType = ParticleSystemShapeType.Cone;
+            forme.angle = 5f;
+            forme.radius = 0.15f;
+            var em = ps.emission;
+            em.rateOverTime = 260f;
+            var taille = ps.sizeOverLifetime;
+            taille.enabled = true;
+            taille.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 2.2f));
+            ps.Play();
+            return ps;
+        }
+
+        public static void Arreter(ParticleSystem ps)
+        {
+            if (ps == null) return;
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            ps.transform.SetParent(null, true);
+            Object.Destroy(ps.gameObject, 1f);
+        }
+
+        /// <summary>Bave rose qui dégouline d'un coureur collé par le bisou du blobfish.</summary>
+        public static void Bave(Transform coureur, float duree)
+        {
+            var ps = Creer("Bave", coureur, Vector3.up * 1.2f, Quaternion.identity);
+            var main = ps.main;
+            main.duration = duree;
+            main.loop = false;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 0.9f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.5f, 2f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.3f, 0.7f);
+            main.startColor = new Color(1f, 0.45f, 0.7f, 0.9f);
+            main.gravityModifier = 0.6f;
+            main.stopAction = ParticleSystemStopAction.Destroy;
+            var forme = ps.shape;
+            forme.shapeType = ParticleSystemShapeType.Sphere;
+            forme.radius = 1.2f;
+            var em = ps.emission;
+            em.rateOverTime = 30f;
+            ps.Play();
+        }
+
         /// <summary>Colonne de bulles qui monte (geyser).</summary>
         public static ParticleSystem Colonne(Transform parent, float hauteur)
         {

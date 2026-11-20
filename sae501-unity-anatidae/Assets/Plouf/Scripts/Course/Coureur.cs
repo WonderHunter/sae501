@@ -41,7 +41,6 @@ namespace Plouf
             Fini = false;
             Perles = 0;
             miParcours = false;
-            Seabob.ViderJauge();
             Seabob.Placer(PositionSure(S, decalage), piste.TangentePlate(S));
         }
 
@@ -98,7 +97,7 @@ namespace Plouf
             MauvaisSens = tempsMauvaisSens > 1.2f;
 
             // perdu ou coincé : on le replace
-            bool coince = !Seabob.Bloque && Seabob.Gaz > 0.5f && Seabob.Corps.linearVelocity.magnitude < 1.5f;
+            bool coince = !Seabob.Bloque && !Seabob.Entrave && Seabob.Gaz > 0.5f && Seabob.Corps.linearVelocity.magnitude < 1.5f;
             tempsCoince = coince ? tempsCoince + Time.fixedDeltaTime : 0f;
             if (ecart > 45f || transform.position.y < -70f || tempsCoince > (EstJoueur ? 4f : 2.5f)) Replacer();
             if (!EstJoueur && MauvaisSens && tempsMauvaisSens > 3f) Replacer();

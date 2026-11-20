@@ -2,11 +2,10 @@ using UnityEngine;
 
 namespace Plouf
 {
-    /// <summary>Perle à ramasser : elle compte pour le score et remplit la jauge de turbo. Elle revient après quelques secondes.</summary>
+    /// <summary>Perle à ramasser : elle compte pour le score et charge l'ulti (8 perles = 1 ulti). Elle revient après quelques secondes.</summary>
     [RequireComponent(typeof(Collider))]
     public class Perle : MonoBehaviour
     {
-        public float jauge = 0.2f;
         public float retour = 8f;
 
         Renderer rendu;
@@ -41,7 +40,8 @@ namespace Plouf
             var coureur = Bonus.Coureur(autre);
             if (coureur == null) return;
             coureur.Perles++;
-            coureur.Seabob.AjouterJauge(jauge);
+            var capacite = coureur.GetComponent<Capacite>();
+            if (capacite != null) capacite.AjouterPerle();
             Montrer(false);
         }
 

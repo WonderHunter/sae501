@@ -15,3 +15,6 @@ __pycache__/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# images des aperçus d'animation (regénérées par crea/outils/animer.py ... apercus) ; seule la planche animations.png est gardée
+crea/persos/*/animations/

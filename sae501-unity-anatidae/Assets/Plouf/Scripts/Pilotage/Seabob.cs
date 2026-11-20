@@ -38,8 +38,12 @@ namespace Plouf
         [NonSerialized] public bool Frein;
         [NonSerialized] public bool Bloque = true;  // pendant le décompte
         [NonSerialized] public float FacteurVitesse = 1f;
+        [NonSerialized] public bool Etourdi;        // touché par une capacité : il part en toupie et ne répond plus
+        [NonSerialized] public bool Colle;          // collé sur place (bisou du blobfish)
 
-        public float JaugeTurbo { get; private set; }
+        public bool Entrave => Etourdi || Colle;
+
+        /// <summary>Accéléré par un anneau ou le cerceau du grand saut (il n'y a plus de turbo à déclencher).</summary>
         public bool EnTurbo => turboRestant > 0f;
         public bool EnLAir { get; private set; }
         public bool AuSol => Time.time - dernierContact < 0.15f;
@@ -94,24 +98,19 @@ namespace Plouf
             corps.linearVelocity = Vector3.zero;
         }
 
-        public void ViderJauge() => JaugeTurbo = 0f;
-
-        public void AjouterJauge(float quantite) => JaugeTurbo = Mathf.Clamp01(JaugeTurbo + quantite);
-
-        /// <summary>Coup de boost (anneau, flèches, turbo).</summary>
+        /// <summary>Coup d'accélération (anneau, cerceau du grand saut).</summary>
         public void Boost(float duree)
         {
             turboRestant = Mathf.Max(turboRestant, duree);
             vitesseAvant = Mathf.Max(vitesseAvant, vitesseMax);
         }
 
-        /// <summary>Le joueur appuie sur turbo : consomme un tiers de jauge.</summary>
-        public bool UtiliserTurbo()
+        /// <summary>Coup reçu : poussée (m/s) et perte d'une partie de la vitesse.</summary>
+        public void Bousculer(Vector3 poussee, float vitesseGardee = 0.5f)
         {
-            if (JaugeTurbo < 0.33f || EnTurbo) return false;
-            JaugeTurbo -= 0.33f;
-            Boost(1.6f);
-            return true;
+            vitesseAvant *= vitesseGardee;
+            turboRestant = 0f;
+            corps.linearVelocity = corps.linearVelocity * vitesseGardee + poussee;
         }
 
         /// <summary>Tremplin : propulse vers le haut.</summary>
@@ -143,23 +142,31 @@ namespace Plouf
             EnLAir = !dansLEau && !AuSol;
             var v = corps.linearVelocity;
 
+            // étourdi ou collé : on ne répond plus aux commandes
+            float gaz = Entrave ? 0f : Gaz;
+            float direction = Entrave ? 0f : Direction;
+            float profondeur = Entrave ? 0f : Profondeur;
+            bool frein = !Entrave && Frein;
+            if (Entrave) turboRestant = 0f;
+
             // vitesse voulue
             float vmax = (EnTurbo ? vitesseTurbo : vitesseMax) * FacteurVitesse;
             float cible = 0f;
             if (!Bloque)
             {
-                if (Frein) cible = vitesseAvant > 1f ? 0f : -vitesseArriere;
-                else cible = Gaz * vmax;
+                if (frein) cible = vitesseAvant > 1f ? 0f : -vitesseArriere;
+                else cible = gaz * vmax;
                 if (EnTurbo) cible = vmax;
             }
-            float taux = cible > vitesseAvant ? acceleration * (EnTurbo ? 2.5f : 1f) : (Frein ? freinage : acceleration * 0.6f);
+            float taux = cible > vitesseAvant ? acceleration * (EnTurbo ? 2.5f : 1f) : (frein ? freinage : acceleration * 0.6f);
+            if (Colle) taux = freinage * 3f;
             if (!dansLEau && AuSol) cible *= 0.4f;  // sur le sable de la plage : ça frotte
             vitesseAvant = Mathf.MoveTowards(vitesseAvant, cible, taux * dt);
 
             // direction
             float sens = vitesseAvant < -0.5f ? -1f : 1f;
             float maniabilite = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(Mathf.Abs(vitesseAvant) / 8f));
-            lacet += Direction * virage * maniabilite * (EnLAir ? 0.6f : 1f) * sens * dt;
+            lacet += direction * virage * maniabilite * (EnLAir ? 0.6f : 1f) * sens * dt;
 
             // assiette : on pique et on remonte sous l'eau, le nez suit la trajectoire en l'air
             float assietteCible;
@@ -170,7 +177,7 @@ namespace Plouf
             }
             else
             {
-                assietteCible = Profondeur * assietteMax;
+                assietteCible = profondeur * assietteMax;
                 if (position.y > NiveauMer - 0.8f) assietteCible = Mathf.Min(assietteCible, 8f);  // à la surface, on reste sur l'eau
                 if (AuSol && assietteCible < 0f) assietteCible *= 0.3f;
             }
@@ -202,18 +209,26 @@ namespace Plouf
                 if (AuSol) vitesseAvant = Mathf.MoveTowards(vitesseAvant, 0f, 8f * dt);
             }
 
+            if (Colle) v = Vector3.Lerp(v, Vector3.zero, 1f - Mathf.Exp(-12f * dt));
+
             corps.linearVelocity = v;
             corps.MoveRotation(rotation);
             turboRestant -= dt;
         }
 
+        float vrille;   // tonneaux quand il est étourdi (degrés)
+
         void Update()
         {
             if (modele != null)
             {
-                float vise = -Direction * 25f * Mathf.Clamp01(Mathf.Abs(vitesseAvant) / 10f);
+                float vise = Entrave ? 0f : -Direction * 25f * Mathf.Clamp01(Mathf.Abs(vitesseAvant) / 10f);
                 roulis = Mathf.Lerp(roulis, vise, 1f - Mathf.Exp(-6f * Time.deltaTime));
-                modele.localRotation = Quaternion.Euler(0f, 0f, roulis);
+                // étourdi : on flotte, donc il part en vrille sur le côté (autour de l'axe du seabob),
+                // puis se remet à l'endroit par le plus court
+                if (Etourdi) vrille = Mathf.Repeat(vrille + 760f * Time.deltaTime, 360f);
+                else vrille = Mathf.LerpAngle(vrille, 0f, 1f - Mathf.Exp(-7f * Time.deltaTime));
+                modele.localRotation = Quaternion.Euler(0f, 0f, roulis + vrille);
             }
             if (bulles != null)
             {

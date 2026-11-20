@@ -1,6 +1,8 @@
 ﻿using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -58,6 +60,7 @@ namespace Plouf.Editeur
                 m.SetFloat("_Exposure", 1.2f);
                 m.SetFloat("_SunSize", 0.04f);
             });
+            var matFantome = Materiau("Fantome", "Plouf/Fantome", m => m.SetFloat("_Opacite", 0.15f));
             var glisse = Glisse();
             var matParticules = AssetDatabase.GetBuiltinExtraResource<Material>("Default-ParticleSystem.mat");
 
@@ -109,11 +112,6 @@ namespace Plouf.Editeur
             var crete = Piste.Convertir(d.cerceau.centre) - Vector3.up * 7.5f;
             var tremplin = Declencheur<Tremplin>("Tremplin", bonus, crete - Piste.Convertir(d.cerceau.direction) * 3f, Piste.Convertir(d.cerceau.direction), 0f);
             Boite(tremplin, new Vector3(18f, 6f, 8f), new Vector3(0f, 1.5f, 0f));
-            foreach (var f in d.fleches)
-            {
-                var fleche = Declencheur<FlecheTurbo>("Flèches turbo", bonus, Piste.Convertir(f.centre), Piste.Convertir(f.direction), 0f);
-                Boite(fleche, new Vector3(6f, 5f, f.longueur), new Vector3(0f, 1.5f, 0f));
-            }
             for (int i = 0; i < d.perles.Length / 3; i++)
             {
                 var perle = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -136,7 +134,7 @@ namespace Plouf.Editeur
             var conteneur = new GameObject("Coureurs").transform;
             var coureurs = new List<Coureur>();
             foreach (var fiche in Fiches)
-                coureurs.Add(Coureur(fiche, conteneur, matModeles, glisse));
+                coureurs.Add(Coureur(fiche, conteneur, matModeles, matFantome, glisse));
 
             // --- caméras, HUD, menus ----------------------------------------------------------
             var cameras = new CameraPoursuite[2];
@@ -176,7 +174,7 @@ namespace Plouf.Editeur
             Debug.Log($"Plouf : scène construite ({CheminScene})");
         }
 
-        static Coureur Coureur(Fiche fiche, Transform parent, Material materiau, PhysicsMaterial glisse)
+        static Coureur Coureur(Fiche fiche, Transform parent, Material materiau, Material fantome, PhysicsMaterial glisse)
         {
             var racine = new GameObject($"Coureur - {fiche.nom}") { layer = CoucheCoureurs };
             racine.transform.SetParent(parent);
@@ -194,7 +192,19 @@ namespace Plouf.Editeur
             var modele = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
             modele.transform.SetParent(pivot, false);
             modele.transform.localPosition = new Vector3(0f, -fiche.place.z, fiche.place.y);
-            foreach (var r in modele.GetComponentsInChildren<MeshRenderer>()) r.sharedMaterial = materiau;
+            // le FBX animé (squelette, conversion d'axes faite par Unity) arrive tourné vers l'arrière : on le remet face à la route
+            modele.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            foreach (var r in modele.GetComponentsInChildren<Renderer>()) r.sharedMaterial = materiau;
+            foreach (var s in modele.GetComponentsInChildren<SkinnedMeshRenderer>()) s.quality = SkinQuality.Bone2;
+
+            // animations (animer.py) : Rouler en boucle, Capacite, Ulti, Touche
+            var animateur = modele.GetComponent<Animator>();
+            if (animateur == null) animateur = modele.AddComponent<Animator>();
+            if (animateur.avatar == null)
+                animateur.avatar = AssetDatabase.LoadAllAssetsAtPath($"{Racine}/Modeles/Coureurs/{fiche.fichier}.fbx").OfType<Avatar>().FirstOrDefault();
+            animateur.runtimeAnimatorController = Controleur(fiche.fichier);
+            animateur.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            animateur.applyRootMotion = false;
             var jet = new GameObject("Jet").transform;
             jet.SetParent(racine.transform, false);
             jet.localPosition = new Vector3(0f, 0f, -1.25f);
@@ -206,9 +216,92 @@ namespace Plouf.Editeur
             coureur.nom = fiche.nom;
             ColorUtility.TryParseHtmlString("#" + fiche.couleur, out var couleur);
             coureur.couleur = couleur;
+            racine.AddComponent<Statut>();
+            racine.AddComponent<Gelee>().animateur = animateur;   // le juice : corps en gelée, membres mous, yeux vivants
+            var capacite = AjouterCapacite(racine, fiche.fichier, fantome);
+            capacite.animateur = animateur;
+            capacite.materiau = materiau;
             racine.AddComponent<PiloteIA>().talent = fiche.talent;
             racine.AddComponent<PiloteJoueur>().enabled = false;
             return coureur;
+        }
+
+        /// <summary>La capacité et l'ulti de chaque perso, avec le modèle de son projectile.</summary>
+        static Capacite AjouterCapacite(GameObject go, string fichier, Material fantome)
+        {
+            switch (fichier)
+            {
+                case "poisson-globe":
+                    var globe = go.AddComponent<CapaciteGlobe>();
+                    globe.pic = Projectile("pic");
+                    return globe;
+                case "poisson-clown":
+                    var clown = go.AddComponent<CapaciteClown>();
+                    return clown;
+                case "pieuvre":
+                    var pieuvre = go.AddComponent<CapacitePieuvre>();
+                    pieuvre.fantome = fantome;
+                    return pieuvre;
+                case "blobfish":
+                    var blob = go.AddComponent<CapaciteBlobfish>();
+                    blob.bisou = Projectile("bisou");
+                    return blob;
+                case "crabe":
+                    var crabe = go.AddComponent<CapaciteCrabe>();
+                    crabe.pince = Projectile("pince");
+                    return crabe;
+                default:
+                    var huitre = go.AddComponent<CapaciteHuitre>();
+                    huitre.perle = Projectile("perle");
+                    return huitre;
+            }
+        }
+
+        static Mesh Projectile(string nom)
+        {
+            var mesh = AssetDatabase.LoadAllAssetsAtPath($"{Racine}/Modeles/Projectiles/{nom}.fbx").OfType<Mesh>().FirstOrDefault();
+            if (mesh == null) Debug.LogWarning($"Plouf : projectile {nom}.fbx introuvable (exporter avec crea/outils/animer.py)");
+            return mesh;
+        }
+
+        /// <summary>Un Animator Controller par perso : Rouler (boucle, par défaut), puis Capacite, Ulti et Touche qui reviennent à Rouler.</summary>
+        static AnimatorController Controleur(string fichier)
+        {
+            Directory.CreateDirectory(Path.Combine(Racine, "Animations"));
+            string chemin = $"{Racine}/Animations/{fichier}.controller";
+            AssetDatabase.DeleteAsset(chemin);
+            var controleur = AnimatorController.CreateAnimatorControllerAtPath(chemin);
+            var clips = AssetDatabase.LoadAllAssetsAtPath($"{Racine}/Modeles/Coureurs/{fichier}.fbx").OfType<AnimationClip>()
+                .Where(c => !c.name.StartsWith("__preview__")).GroupBy(c => c.name).ToDictionary(g => g.Key, g => g.First());
+            var machine = controleur.layers[0].stateMachine;
+            AnimatorState rouler = null;
+            var autres = new List<AnimatorState>();
+            foreach (var nom in new[] { "Rouler", "Capacite", "Ulti", "Touche" })
+            {
+                if (!clips.TryGetValue(nom, out var clip))
+                {
+                    Debug.LogWarning($"Plouf : animation {nom} absente de {fichier}.fbx");
+                    continue;
+                }
+                var etat = machine.AddState(nom);
+                etat.motion = clip;
+                if (nom == "Rouler")
+                {
+                    rouler = etat;
+                    machine.defaultState = etat;
+                }
+                else autres.Add(etat);
+            }
+            if (rouler != null)
+                foreach (var etat in autres)
+                {
+                    var t = etat.AddTransition(rouler);
+                    t.hasExitTime = true;
+                    t.exitTime = 1f;
+                    t.hasFixedDuration = true;
+                    t.duration = 0.12f;
+                }
+            return controleur;
         }
 
         static GameObject Declencheur<T>(string nom, Transform parent, Vector3 position, Vector3 direction, float rayon) where T : Component
@@ -268,21 +361,62 @@ namespace Plouf.Editeur
             return p;
         }
 
-        /// <summary>Les FBX exportés par crea/ portent leurs couleurs dans les sommets : pas de matériaux, pas d'animation.</summary>
+        /// <summary>
+        /// Les FBX exportés par crea/ portent leurs couleurs dans les sommets : pas de matériaux.
+        /// Les coureurs (animer.py) ont un squelette et 4 animations ; le niveau et les projectiles n'en ont pas.
+        /// </summary>
         static void ReglerImports()
         {
             foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { Racine + "/Modeles" }))
             {
-                var imp = (ModelImporter)AssetImporter.GetAtPath(AssetDatabase.GUIDToAssetPath(guid));
-                bool change = imp.materialImportMode != ModelImporterMaterialImportMode.None || imp.importAnimation || imp.meshCompression != ModelImporterMeshCompression.Off;
+                string chemin = AssetDatabase.GUIDToAssetPath(guid);
+                var imp = (ModelImporter)AssetImporter.GetAtPath(chemin);
+                bool anime = chemin.Contains("/Coureurs/");
+                bool change = imp.materialImportMode != ModelImporterMaterialImportMode.None || imp.importAnimation != anime
+                              || imp.meshCompression != ModelImporterMeshCompression.Off;
                 imp.materialImportMode = ModelImporterMaterialImportMode.None;
-                imp.importAnimation = false;
-                imp.animationType = ModelImporterAnimationType.None;
                 imp.importCameras = false;
                 imp.importLights = false;
                 imp.meshCompression = ModelImporterMeshCompression.Off;
+                if (anime)
+                {
+                    change |= imp.animationType != ModelImporterAnimationType.Generic || !imp.bakeAxisConversion || imp.optimizeGameObjects;
+                    imp.importAnimation = true;
+                    imp.animationType = ModelImporterAnimationType.Generic;
+                    imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                    imp.optimizeGameObjects = false;   // les capacités ont besoin des os (bouche, pince, langue)
+                    imp.bakeAxisConversion = true;      // Blender : Z en haut ; Unity : Y en haut
+                }
+                else
+                {
+                    imp.importAnimation = false;
+                    imp.animationType = ModelImporterAnimationType.None;
+                }
                 if (change) imp.SaveAndReimport();
+                if (anime) NommerClips(imp);
             }
+        }
+
+        /// <summary>Blender nomme les prises « Squelette|Rouler » : on garde « Rouler », qui boucle.</summary>
+        static void NommerClips(ModelImporter imp)
+        {
+            var prises = imp.defaultClipAnimations;
+            bool squelette = prises.Any(p => p.takeName.StartsWith("Squelette|"));
+            var clips = new List<ModelImporterClipAnimation>();
+            foreach (var p in prises)
+            {
+                if (squelette && !p.takeName.StartsWith("Squelette|")) continue;
+                string nom = p.takeName.Substring(p.takeName.LastIndexOf('|') + 1);
+                if (clips.Any(c => c.name == nom)) continue;
+                p.name = nom;
+                p.loopTime = nom == "Rouler";
+                clips.Add(p);
+            }
+            // on compare aussi les images de début et de fin : une animation rallongée dans Blender doit l'être aussi ici
+            string Cle(ModelImporterClipAnimation c) => $"{c.name}|{c.loopTime}|{c.firstFrame}|{c.lastFrame}";
+            if (imp.clipAnimations.Select(Cle).SequenceEqual(clips.Select(Cle))) return;
+            imp.clipAnimations = clips.ToArray();
+            imp.SaveAndReimport();
         }
 
         static void AjouterAuBuild()

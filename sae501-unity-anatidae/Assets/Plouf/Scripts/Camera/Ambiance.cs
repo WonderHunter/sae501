@@ -25,6 +25,12 @@ namespace Plouf
 
         void AvantRendu(Camera camera)
         {
+            // caméras qui filment dans une texture (studio de l'écran de sélection) : fond transparent, pas de brouillard
+            if (camera.targetTexture != null)
+            {
+                RenderSettings.fog = false;
+                return;
+            }
             bool dessous = camera.transform.position.y < Seabob.NiveauMer;
             RenderSettings.fog = dessous;
             RenderSettings.fogColor = brouillardEau;

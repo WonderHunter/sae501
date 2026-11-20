@@ -11,7 +11,6 @@ namespace Plouf
         Seabob seabob;
         Coureur coureur;
         float graine;
-        float prochainTurbo;
 
         void Awake()
         {
@@ -60,11 +59,18 @@ namespace Plouf
             }
             coureur.FacteurPilote = facteur;
 
-            if (seabob.JaugeTurbo > 0.4f && Time.time > prochainTurbo && Mathf.Abs(angle) < 10f)
+            // capacités : l'IA regarde deux fois par seconde si c'est le bon moment, avec un peu de hasard
+            if (capacite != null && Time.time > prochainReflexe)
             {
-                seabob.UtiliserTurbo();
-                prochainTurbo = Time.time + Random.Range(3f, 8f);
+                prochainReflexe = Time.time + 0.5f;
+                if (capacite.Prete && Random.value < 0.45f && capacite.IAVeutCapacite()) capacite.Utiliser();
+                else if (capacite.UltiPrete && Random.value < 0.35f && capacite.IAVeutUlti()) capacite.UtiliserUlti();
             }
         }
+
+        Capacite capacite;
+        float prochainReflexe;
+
+        void Start() => capacite = GetComponent<Capacite>();
     }
 }

@@ -3,10 +3,10 @@ using UnityEngine;
 
 namespace Plouf
 {
-    public enum EtatCourse { Titre, Decompte, Course, Arrivee }
+    public enum EtatCourse { Titre, Selection, Decompte, Course, Arrivee }
 
     /// <summary>
-    /// Chef d'orchestre : écran titre (les adversaires font la course en fond), choix des persos, arrivée du J2,
+    /// Chef d'orchestre : écran titre (les adversaires font la course en fond), écran de sélection des persos (SelectionPersos),
     /// décompte, tours, classement, arrivée, score et highscore Anatidae.
     /// </summary>
     public class Course : MonoBehaviour
@@ -31,7 +31,7 @@ namespace Plouf
 
         readonly int[] choix = { 0, 1 };
         bool j2Present;
-        readonly float[] axePrecedent = new float[2];
+        SelectionPersos selection;
         float minuteur;
         float changeCamera;
         int suiviTitre;
@@ -51,6 +51,7 @@ namespace Plouf
                 coureur.Seabob.Plouf += force => Effets.Gerbe(coureur.transform.position, force);
             }
             if (Anatidae.HighscoreManager.Instance != null) StartCoroutine(Anatidae.HighscoreManager.FetchHighscores());
+            selection = SelectionPersos.Creer(this);
             AllerAuTitre();
         }
 
@@ -75,32 +76,31 @@ namespace Plouf
             suiviTitre = Random.Range(0, coureurs.Length);
             cameras[0].Suivre(coureurs[suiviTitre].transform);
             changeCamera = 10f;
+            if (selection != null) selection.Fermer();
             menus.AfficherTitre();
-            MajTitre();
-            // un stick déjà penché en arrivant sur le titre ne doit pas compter comme un choix
-            axePrecedent[0] = Input.GetAxisRaw("P1_Horizontal");
-            axePrecedent[1] = Input.GetAxisRaw("P2_Horizontal");
             titreDepuis = Time.time;
         }
 
         float titreDepuis;
 
-        void MajTitre() => menus.MajTitre(coureurs[choix[0]].nom, j2Present ? coureurs[choix[1]].nom : null);
-
-        /// <summary>Changement de perso au stick, sans prendre celui de l'autre joueur.</summary>
-        void Choisir(int joueur)
+        /// <summary>Écran de sélection des persos (les adversaires continuent la course en fond).</summary>
+        void OuvrirSelection(bool avecJ2)
         {
-            string axe = joueur == 0 ? "P1_Horizontal" : "P2_Horizontal";
-            float valeur = Input.GetAxisRaw(axe);
-            int sens = 0;
-            if (valeur > 0.5f && axePrecedent[joueur] <= 0.5f) sens = 1;
-            if (valeur < -0.5f && axePrecedent[joueur] >= -0.5f) sens = -1;
-            axePrecedent[joueur] = valeur;
-            if (sens == 0) return;
-            int n = coureurs.Length;
-            do choix[joueur] = (choix[joueur] + sens + n) % n;
-            while (j2Present && choix[joueur] == choix[1 - joueur]);
-            MajTitre();
+            Etat = EtatCourse.Selection;
+            menus.Cacher();
+            foreach (var h in huds) h.Cacher();
+            Ecrans(1);
+            if (avecJ2 && choix[1] == choix[0]) choix[1] = (choix[0] + 1) % coureurs.Length;
+            selection.Ouvrir(choix[0], avecJ2 ? choix[1] : -1);
+        }
+
+        /// <summary>Appelé par l'écran de sélection : J1 (et J2 si j2 >= 0) ont choisi, la course commence.</summary>
+        public void Demarrer(int j1, int j2)
+        {
+            choix[0] = j1;
+            j2Present = j2 >= 0;
+            if (j2Present) choix[1] = j2;
+            Lancer();
         }
 
         // -----------------------------------------------------------------
@@ -115,6 +115,14 @@ namespace Plouf
             foreach (var c in coureurs) if (c.EstJoueur) ordre.Add(c);
             for (int i = 0; i < ordre.Count; i++)
                 ordre[i].Preparer(piste.Longueur - 8f - (i / 2) * 7f, i % 2 == 0 ? -3.5f : 3.5f);
+            // capacités rechargées, jauges d'ulti vides, plus personne d'étourdi ni d'invisible
+            foreach (var c in coureurs)
+            {
+                var statut = c.GetComponent<Statut>();
+                if (statut != null) statut.Reinitialiser();
+                var capacite = c.GetComponent<Capacite>();
+                if (capacite != null) capacite.Reinitialiser();
+            }
         }
 
         void Lancer()
@@ -160,31 +168,27 @@ namespace Plouf
             switch (Etat)
             {
                 case EtatCourse.Titre:
+                    CameraDeFond();
                     if (saisie || Time.time - titreDepuis < 0.5f) break;
-                    Choisir(0);
-                    if (j2Present) Choisir(1);
-                    if (Input.GetButtonDown("P2_Start"))
-                    {
-                        j2Present = !j2Present;
-                        if (j2Present && choix[1] == choix[0]) choix[1] = (choix[0] + 1) % coureurs.Length;
-                        MajTitre();
-                    }
-                    if (Input.GetButtonDown("P1_Start") || Input.GetButtonDown("P1_B1")) Lancer();
-                    // en fond, la caméra passe d'un adversaire à l'autre
-                    changeCamera -= Time.deltaTime;
-                    if (changeCamera <= 0f)
-                    {
-                        suiviTitre = (suiviTitre + 1) % coureurs.Length;
-                        cameras[0].Suivre(coureurs[suiviTitre].transform);
-                        changeCamera = 10f;
-                    }
+                    if (Input.GetButtonDown("P1_Start") || Input.GetButtonDown("P1_B1")) OuvrirSelection(false);
+                    else if (Input.GetButtonDown("P2_Start")) OuvrirSelection(true);
+                    break;
+
+                case EtatCourse.Selection:
+                    CameraDeFond();   // l'écran de sélection gère ses commandes lui-même
                     break;
 
                 case EtatCourse.Decompte:
                     Decompte -= Time.deltaTime;
                     if (Decompte <= 0f)
                     {
-                        foreach (var c in coureurs) c.Seabob.Bloque = false;
+                        foreach (var c in coureurs)
+                        {
+                            c.Seabob.Bloque = false;
+                            // pas de capacité pendant les 15 premières secondes (sinon tout le monde s'en sert sur la ligne de départ)
+                            var capacite = c.GetComponent<Capacite>();
+                            if (capacite != null) capacite.ChargerAuDepart();
+                        }
                         Etat = EtatCourse.Course;
                         for (int j = 0; j < NbJoueurs; j++) huds[j].Message("PLOUF !", 1.2f);
                     }
@@ -206,10 +210,24 @@ namespace Plouf
                 case EtatCourse.Arrivee:
                     minuteur += Time.deltaTime;
                     MajClassement();
+                    // on rejoue : retour direct au choix des persos (pratique pour les essayer tous)
                     if (!saisie && minuteur > 1.5f && (Input.GetButtonDown("P1_Start") || Input.GetButtonDown("P1_B1")))
+                    {
                         AllerAuTitre();
+                        OuvrirSelection(j2Present);
+                    }
                     break;
             }
+        }
+
+        /// <summary>Sur le titre et la sélection, la caméra passe d'un adversaire à l'autre toutes les 10 s.</summary>
+        void CameraDeFond()
+        {
+            changeCamera -= Time.deltaTime;
+            if (changeCamera > 0f) return;
+            suiviTitre = (suiviTitre + 1) % coureurs.Length;
+            cameras[0].Suivre(coureurs[suiviTitre].transform);
+            changeCamera = 10f;
         }
 
         public void LigneFranchie(Coureur c)

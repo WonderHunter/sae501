@@ -596,6 +596,8 @@ def cerceau_saut(c, s):
 
 def fleches_turbo(c, positions):
     """Chevrons lumineux sur le sable : zone d'accélération."""
+    if not positions:
+        return
     lot = D.Lot("Fleches turbo", [D.mat("FFC400", 0.3, 0.2, emission=2.5)])
     forme = [(-1.6, 2.0), (-0.1, 0.0), (-1.6, -2.0), (-0.6, -2.0), (0.9, 0.0), (-0.6, 2.0)]
     for s0 in positions:
@@ -1129,11 +1131,12 @@ def main():
     piste(c)
     depart(c)
     W, L = c.largeur, c.longueur
-    liste_anneaux = [(sp[5] + 8, 4.5, 0), (sp[5] + 22, 13.0, 0), (sp[5] + 36, 4.5, 0),   # la faille : en bas ou tout en haut
-                     (sp[6] + 22, 4.5, 0), (sp[7] + 2, 4.5, 0), (sp[7] + 14, 4.5, 0)]   # la remontée
+    # plus de turbo (retiré le 2026-11-20) : il ne reste que 3 anneaux qui font accélérer, et plus de flèches au sol
+    liste_anneaux = [(sp[5] + 8, 4.5, 0), (sp[5] + 22, 13.0, 0),   # la faille : en bas, ou tout en haut pour les audacieux
+                     (sp[7] + 2, 4.5, 0)]                          # la remontée
     anneaux_turbo(c, liste_anneaux)
     cerceau_saut(c, sp[9] + 4)
-    fleches = [sp[2] - 6, sp[12] - 4, sp[14] + 2, sp[17] - 4]
+    fleches = []
     fleches_turbo(c, fleches)
     p_geyser = geyser(c, sp[6] + 6, hasard)
     lignes_perles = [(sp[1] + 10, 3.5, 1.8), (sp[3] - 4, -4.0, 1.8), (sp[5] + 18, 0.0, 9.0), (sp[11] + 4, -3.5, 1.4), (sp[13] + 6, 3.0, 1.4),

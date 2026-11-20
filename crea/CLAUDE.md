@@ -66,8 +66,11 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
 | Crabe | rouge | lunettes de soleil, regard par-dessus, une pince géante levée | en attente | 9 232 |
 | Huître | lavande nacré | la coquille ouverte fait la bouche, perle sur la langue, yeux sur le bord du couvercle | en attente | 9 920 |
 
+**Le 2026-11-20, l'équipe a refait 5 persos en meilleure qualité** (à la main, dans Blender 5.3 : poisson-clown, pieuvre, blobfish, crabe, huître ; le poisson-globe n'a pas changé). Leurs `.blend` sont dans `persos/<perso>/` et **font foi** : ne plus régénérer un perso avec `generer.py`, ça écraserait leur travail. Le crabe a maintenant les yeux au bout de tiges avec ses lunettes, et des pattes en 3 morceaux.
+
 Chaque dossier de perso contient :
 - `<perso>.blend` ;
+- `animations.png` : planche des 4 animations de jeu (voir « Les capacités ») ;
 - `<perso>_rendu.png` ;
 - `vue_face.png`, `vue_profil.png`, `vue_dos.png` ;
 - `<perso>_planche.png` ;
@@ -107,6 +110,72 @@ Retouches déjà faites, à ne pas défaire :
   - **Huître** : la langue rose s'enroule environ 1,4 tour autour de la poignée du nez.
 - **Poids** : environ 7 700 triangles en concept. Il sera allégé en même temps que les persos.
 - **Fichiers** : `seabob.blend`, `seabob_rendu.png`, les 3 vues, `seabob_planche.png` et `seabob_prises.png`.
+
+## Les capacités (demandées le 2026-11-20)
+
+Chaque perso a une **capacité** (bouton B5, **recharge de 15 s**, et **pas utilisable pendant les 15 premières secondes de course** : au départ, la jauge part de zéro, pour qu'on ne s'en serve pas sur la ligne) et un **ulti** (bouton B6). L'ulti se charge **uniquement avec les perles** : 8 perles = 1 ulti, et **4 ultis au maximum par course** (règles du 2026-11-20 : « 3 à 4 fois max par game » ; il y a 30 perles par tour, elles réapparaissent 8 s après). Réglages : `recharge`, `perlesParUlti`, `ultiMax` sur la capacité. La liste vient de l'équipe :
+
+| Perso | Capacité (B5) | Ulti (B6) |
+|---|---|---|
+| Poisson-globe | se gonfle 3 s pour se défendre : invulnérable, **sans faire de dégâts** | se gonfle et lance 3 salves de 3 piquants **comme les carapaces de Mario Kart** : ils glissent sur la piste à 34 m/s (en suivant ses virages et son relief), rebondissent sur les bords, touchent le premier qui passe et durent 3,5 s ; stick tiré vers soi = vers l'arrière |
+| Crabe | son bras s'étire jusqu'au voisin le plus proche (6 m) et le pince (CRAC !) | lance sa grosse pince en boomerang : boucle de 28 m devant lui, touche tout le monde au passage, revient dans sa main à 2,2 s |
+| Huître | se referme 3 s : invulnérable | salve de 6 perles droit devant (même visée que le globe) |
+| Pieuvre | 4 claques sur les fesses : à chaque fois une tentacule s'étire jusqu'au derrière d'un voisin à 7,5 m (CLAC ! SCHLAK !) | invisible et intouchable 5 s (shader `Plouf/Fantome`, les autres seabobs la traversent) |
+| Poisson-clown | deux gifles avec la queue, aller puis retour : la queue s'étire jusqu'au visage des voisins à 6,5 m (PAF ! BAF !) | jet d'eau puissant pendant 1,9 s : ceux qui sont dedans partent en vrille et ralentissent |
+| Blobfish | se recroqueville en boule 3 s : invulnérable | « gros smack » : un bisou baveux à tête chercheuse qui colle l'adversaire sur place 2,5 s |
+
+- **Quand on se fait toucher**, le seabob part **en vrille sur le côté** (tonneau autour de son axe, demandé par l'utilisateur : « vu qu'on flotte »), pas en toupie à plat comme dans Mario Kart. Il ne répond plus aux commandes et perd la moitié de sa vitesse. Les gifles du poisson-clown ne sont plus un tour sur lui-même : il se tord pour prendre de l'élan et sa queue va chercher le visage de la cible.
+- « Smack » a été compris comme un **gros bisou** (ça colle le blobfish, ça fait rire). À changer si l'équipe pensait à une claque.
+- L'IA utilise aussi ses capacités : elle regarde 2 fois par seconde s'il y a quelqu'un à portée, avec un peu de hasard.
+
+**Comment c'est fait (Blender, `outils/animer.py`)** :
+- Part des `.blend` de l'équipe, ajoute le seabob (`seabob.py`), cuit les couleurs dans les sommets (fonctions de `export_unity.py`) et fusionne tout en **un seul maillage** déformé par un **squelette simple** (9 à 36 os : Racine, Seabob, Centre, Corps, puis nageoires, queue, bouche, pinces, pattes, tentacules, langue, couvercle de l'huître…).
+- La pose sur le seabob n'est plus modélisée : ce sont les os qui étirent les nageoires jusqu'aux poignées, enroulent les tentacules et la langue, referment les pinces.
+- 4 animations par perso, calculées image par image à 30 images/s : **Rouler** (boucle de 2 s), **Capacite**, **Ulti**, **Touche** (1 s). Les durées et les moments clés (`DUREES`, `TIRS_GLOBE`, `CLAQUES`, `TIRS_HUITRE`) sont recopiés dans les scripts Unity : **changer les deux ensemble**.
+- Export : `Modeles/Coureurs/<perso>.fbx` (15 000 à 18 000 triangles, perso + seabob) et les projectiles dans `Modeles/Projectiles/` (`pic`, `pince`, `perle`, `bisou`).
+- Avec `apercus`, rend 6 images par animation dans `persos/<perso>/animations/` (hors Git) ; `planche_animations.ps1` en fait `persos/<perso>/animations.png`.
+
+**Côté Unity (`Assets/Plouf/Scripts/Capacites/`)** :
+
+| Script | Rôle |
+|---|---|
+| `Statut` | protégé, invisible, étourdi, collé ; toutes les attaques passent par `Toucher()`, qui ne fait rien sur un coureur protégé ou invisible |
+| `Capacite` | classe de base : recharge, jauge d'ulti, Animator, outils (`Os("Bouche")`, `Adversaire()`, `Frapper()`, `Lancer()`), choix de l'IA |
+| `Persos/Capacite<Perso>` | une classe par perso (Globe, Clown, Pieuvre, Blobfish, Crabe, Huitre) |
+| `Projectile` | piquants, perles, bisou (tête chercheuse), pince (trajectoire imposée) ; touche sans la physique (6 coureurs seulement) |
+
+- `Seabob` a gagné `Etourdi`, `Colle`, `Bousculer()` et la vrille ; `PiloteJoueur` lit B5 et B6 ; `PiloteIA` décide quand s'en servir ; `Hud` affiche deux jauges en bas au milieu (« B5 · GONFLÉ », « B6 · PIQUANTS »…) ; `Effets` a les impacts, le jet d'eau, le nuage de la pieuvre et la bave rose.
+- `ConstructeurScene` importe les FBX animés (type Generic, clips renommés, Rouler en boucle), crée un **Animator Controller par perso** dans `Assets/Plouf/Animations/`, et ajoute `Statut` et la bonne capacité à chaque coureur.
+- **Testé en Play mode le 2026-11-20** : les 12 capacités se déclenchent. Dans un test de 20 s où toutes les jauges étaient rechargées en boucle, il n'y a eu aucune erreur : le bisou a collé 3 coureurs, les étourdissements et les protections se sont déclenchés, la pieuvre est restée invisible 5,4 s, et le boomerang est revenu dans la main du crabe à 2,2 s.
+- **Touches au clavier** : J1 T (capacité) et Y (ulti) ; J2 pavé 5 et pavé 6.
+
+## Le juice (demandé le 2026-11-20)
+
+L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élastiques, cartoonesques, vivants**, avec des coups qui touchent vraiment (la queue du poisson-clown sur le visage, la tentacule de la pieuvre sur les fesses) et des **onomatopées de BD dans une bulle en étoile**.
+
+- **`Scripts/Juice/Gelee.cs`** (sur chaque coureur, après l'Animator, dans `LateUpdate`) : la couche qui rend tout vivant, par-dessus les animations de Blender.
+  - **Le corps** est un ressort. Il respire, s'écrase à l'atterrissage, s'étire en accélérant et penche avec du retard dans les virages, sans changer de volume.
+  - **Les membres** sont des chaînes de ressorts qui ballottent avec du retard : queue, nez du blobfish, tiges des yeux du crabe, couvercle de l'huître, nageoires, tentacules, langue, pattes. Les membres qui tiennent une poignée sont plus raides.
+  - **Les yeux** clignent (parfois deux fois de suite), s'écarquillent après un coup, et les pupilles suivent le voisin le plus proche.
+  - **`Choc()`** : la tête part dans le sens du coup, le corps s'écrase.
+  - **`Frapper(prefixe, cible, touche)`** : la chaîne la plus proche (« Queue », « Tentacule », « BrasD ») prend de l'élan, s'étire comme un élastique jusqu'à la cible (jusqu'à 8 fois sa longueur), appelle `touche` au contact, puis revient en vibrant.
+  - **Autres réglages** : `Etirer()` (anneau, réapparition), `Recul()` (tirs) ; `intensite` règle tout (0 = animations de Blender seules).
+- **`Scripts/Juice/Onomatopees.cs`** : `Onomatopees.Afficher(position, texte, fond, couleurTexte, taille, suit)` ou `Onomatopees.Coup(...)` (bulle jaune, mot rouge).
+  - La bulle en étoile est dessinée par code. Elle jaillit en dépassant sa taille, tremble, monte et s'efface en 0,95 s.
+  - Elle est dessinée sur chaque écran (écran partagé compris), plus grosse quand c'est près.
+- **Les mots** :
+
+  | Moment | Mots |
+  |---|---|
+  | Coups reçus | PAF !, BAF !, CLAC !, SCHLAK !, CRAC !, PIK !, PLOC !, TCHAK !, SPLASH !, SMACK !, OUILLE ! |
+  | Coup sur un coureur protégé | BOING ! (RATÉ ! sur la pieuvre invisible) |
+  | Actions | POUF !, PFFFT !, PIOU PIOU !, PSCHHHH !, ZING !, HOP !, MWAAAH !, BLOB !, CLAP !, PTOU PTOU !, TADAAA !, FIOUUU !, FLAP FLAP !, CLIC CLAC ? |
+
+  Les messages « AÏE ! » du HUD sont remplacés par ces bulles. **Chaque joueur ne voit que les siennes** : ses actions, ses coups et ceux qu'il reçoit, pas les bagarres entre adversaires (sinon il y a trop de choses à l'écran). **Pas de bulle pour les accélérations** (anneaux, cerceau) : demandé le 2026-11-20.
+- **Dans Blender** (`animer.py`) :
+  - les animations sont plus exagérées : anticipation, dépassement, gelée qui tremblote (`rebond()`), rebonds sur la selle et coups d'œil autour dans Rouler, poisson-globe qui se dégonfle en tournant ;
+  - chaque œil a 2 os, `Oeil_G/D` (le blanc) et `Pupille_G/D`, que Unity fait cligner et regarder.
+- **Testé le 2026-11-20** : coureurs placés côte à côte sur la piste, puis capacité déclenchée. La queue du clown touche le visage, la tentacule de la pieuvre prend son élan, le bras du crabe va pincer. Aucune erreur sur 20 s de capacités en boucle.
 
 ## Le niveau « Récif Bonbon » (`niveaux/recif-bonbon/`)
 
@@ -151,7 +220,7 @@ Retouches déjà faites, à ne pas défaire :
   6. **le lagon** : à la surface, sur un banc de sable, le long de la plage ;
   7. **la passe** : on replonge sous le récif pour revenir au départ.
 - **Au centre** : l'**île** (plage, palmiers, jungle en boules vertes) et son **volcan** (3 coulées de lave, lac de lave dans le cratère, panache de fumée). Autour : 3 **motus** (îlots) avec des palmiers sur la barrière de corail. Dans le lagon : un **canard de bain géant qui flotte** (clin d'œil Anatidae), une **paillote sur pilotis** avec son ponton, des bouées-anneaux, et des parasols et ballons de plage.
-- **Gameplay suggéré par le décor** : flèches au sol, anneaux (certains très haut), perles (une ligne à 9 m de haut dans la faille), geyser, tremplin.
+- **Gameplay suggéré par le décor** : 3 anneaux qui font accélérer (un très haut), perles (une ligne à 9 m de haut dans la faille), geyser, tremplin. Les flèches au sol et 3 des 6 anneaux ont été retirés le 2026-11-20 (`liste_anneaux` et `fleches` dans `niveau_lagon.py`).
 - **Les images** :
 
   | Image | Ce qu'elle montre |
@@ -177,7 +246,10 @@ Retouches déjà faites, à ne pas défaire :
 
   | Dossier | Contenu |
   |---|---|
-  | `Modeles/Coureurs/` | les 6 persos sur leur seabob, un FBX chacun (16 000 à 21 000 triangles) |
+  | `Modeles/Coureurs/` | les 6 persos sur leur seabob, un FBX animé chacun (squelette + 4 animations, 15 000 à 18 000 triangles), exportés par `animer.py` |
+  | `Modeles/Projectiles/` | les projectiles des ultis : `pic`, `pince`, `perle`, `bisou` |
+  | `Animations/` | un Animator Controller par perso (créé par le script d'éditeur) |
+  | `Scripts/Capacites/` | `Statut`, `Capacite`, `Projectile` et `Persos/Capacite<Perso>` (voir « Les capacités ») |
   | `Modeles/Niveaux/` | `volcan_plouf.fbx` (26 objets, environ 720 000 triangles) |
   | `Donnees/` | `volcan_plouf.json` : tracé, anneaux, cerceau, flèches, perles, geyser (coordonnées Blender) |
   | `Shaders/` | `CouleursSommets` (couleurs cuites dans les sommets, alpha = émission) et `Eau` |
@@ -192,24 +264,46 @@ Retouches déjà faites, à ne pas défaire :
 
 - **De Blender à Unity** (depuis `crea/`) :
   ```powershell
-  & $blender -b -P outils\export_unity.py -- coureurs ..\sae501-unity-anatidae\Assets\Plouf\Modeles\Coureurs
+  & $blender -b -P outils\animer.py -- tous ..\sae501-unity-anatidae\Assets\Plouf\Modeles            # persos animés + projectiles
+  & $blender -b -P outils\animer.py -- crabe ..\sae501-unity-anatidae\Assets\Plouf\Modeles apercus   # un seul perso, avec les images d'aperçu
   & $blender -b -P outils\niveau_lagon.py -- ..\sae501-unity-anatidae\Assets\Plouf export
   ```
+  (`export_unity.py coureurs` est retiré : il réexportait les anciens persos, sans squelette.)
   Puis, dans Unity : **Plouf > Construire la scène de course**. Ça règle l'import des FBX et crée les matériaux, puis reconstruit la scène et la met en tête du build. On peut le relancer après chaque export.
   - Les couleurs sont **cuites dans les sommets** (les dégradés et la nacre de Blender ne passent pas en FBX) : un seul matériau par objet. Les faces transparentes (bulles, verres) sont retirées.
   - En mode `export`, `decor.QUALITE = 0.5` divise par deux les segments du décor. Le sol et l'eau passent sur une grille de 3 m.
   - **Repère** : Unity = (−x, z, −y) par rapport à Blender (`Piste.Convertir`). Les persos regardent vers +Z.
 - **Le jeu** :
-  - **Commandes** (borne) : le stick dirige (gauche/droite) et fait monter ou plonger (haut/bas). B1 accélère, B2 freine ou recule, B3 lance le turbo (un tiers de jauge), B4 replace sur la piste. Au clavier, J1 joue avec ZQSD/WASD et F G H R, J2 avec les flèches et le pavé 1 2 3 4.
-  - **Écran titre** : les adversaires font la course en fond. On choisit son perso au stick, START J2 fait rejoindre le 2e joueur (écran partagé haut/bas), START J1 lance la course.
-  - **Course** : 3 tours, 6 coureurs. Les joueurs partent à l'arrière de la grille. Les perles remplissent la jauge de turbo. Le tremplin propulse dans le cerceau, le geyser pousse vers le haut. Le seabob est replacé automatiquement s'il se perd ou reste coincé.
+  - **Commandes** (borne) : le stick dirige (gauche/droite) et fait monter ou plonger (haut/bas). B1 accélère, B2 freine ou recule, B4 replace sur la piste, B5 capacité, B6 ulti (B3 ne sert plus : le turbo a été retiré le 2026-11-20). Au clavier, J1 joue avec ZQSD/WASD et F G R T Y, J2 avec les flèches et le pavé 1 2 4 5 6.
+  - **Ouvrir le jeu dans Unity** : `Assets/Plouf/Scenes/Course_VolcanPlouf.unity` (double-clic dans la fenêtre Project), puis Play. Si la scène manque ou après un export : menu **Plouf > Construire la scène de course**.
+  - **Écran titre** : les adversaires font la course en fond. START (ou B1) ouvre l'écran de sélection ; START J2 l'ouvre avec le 2e joueur (écran partagé haut/bas).
+  - **Écran de sélection des persos** (`Scripts/Interface/SelectionPersos.cs`, ajouté le 2026-11-20) :
+    - 6 cartes (3 x 2), avec un portrait de chaque perso sur son seabob, pris en direct sur les modèles du jeu à la première ouverture ;
+    - un panneau par joueur : grand aperçu 3D animé (avec la gelée, il tourne, rebondit quand on change de perso, fait son ulti quand on valide), nom, capacité et ulti (`TexteCapacite` / `TexteUlti` de chaque capacité) ;
+    - **commandes** : stick pour choisir, B1 ou START pour valider (tampon « PRÊT ! »), B2 pour annuler puis revenir au titre ; START J2 pour rejoindre ;
+    - un perso validé par l'autre joueur est « PRIS ! » (la carte tremble si on essaie quand même) ; quand tous les joueurs sont prêts, la course part 1,1 s après ;
+    - à l'arrivée, START ramène **directement à la sélection** (pratique pour essayer tous les persos) ;
+    - **clavier** : J1 ZQSD, F ou X valider, G retour ; J2 flèches, pavé 1 ou 0 valider, pavé 2 retour ;
+    - **comment c'est fait** : les aperçus sont filmés dans un « studio » à 600 m au-dessus du niveau, sur la couche 30 (que les caméras de course ne voient pas), dans des textures de rendu. Le contenu, prévu pour 1920x1080, est mis à l'échelle pour tenir dans n'importe quelle fenêtre.
+  - **Course** : 3 tours, 6 coureurs. Les joueurs partent à l'arrière de la grille. Les perles comptent pour le score et chargent l'ulti (8 perles = 1 ulti, 4 au maximum par course). **Il n'y a plus de turbo** (demandé le 2026-11-20) : il reste seulement **3 anneaux** qui font accélérer (2 dans la faille dont un tout en haut, 1 dans la remontée) et le cerceau du grand saut ; plus de flèches au sol. Le tremplin propulse dans le cerceau, le geyser pousse vers le haut. Le seabob est replacé automatiquement s'il se perd ou reste coincé.
   - **Score** : points de place (1er 6 000 … 6e 1 000), plus 100 par perle, plus un bonus de temps. Il est envoyé au highscore Anatidae (`GameName = "VolcanPlouf"`).
   - **Testé en Play mode** (2026-11-13) : titre, décompte, course complète en pilote automatique (environ 75 s pour 3 tours), écran des résultats et écran partagé. Seule erreur dans la console : le 404 du serveur de highscores, normal hors de la borne.
 - **À faire** : réglages de pilotage avec une vraie manette, son, choix du perso plus visuel, passe low-poly (le niveau est trop lourd pour la borne), test du build WebGL.
 - **Pièges** :
   - Un script de bonus a `[RequireComponent(typeof(Collider))]` : il faut ajouter le collider **avant** le script, sinon `AddComponent` renvoie `null`.
   - `unity command script eval` : les longs bouts de C# passent mieux par `--file`. Après une recompilation, attendre `unity status --until-ready` avant la commande suivante.
-  - Pour tester sans manette : lancer la course par réflexion (`Course.Lancer`) et passer le joueur en `PiloteIA`.
+  - Pour tester sans manette : lancer la course par réflexion (`Course.Lancer`) et passer le joueur en `PiloteIA`. Si le J1 reste en `PiloteJoueur` sans manette, il ne part pas et la course ne finit jamais : pratique pour tester les capacités des autres.
+  - **Sur le PC de l'utilisateur**, Unity est en `6000.3.23f1` (le projet est en `6000.3.24f1`). L'ouvrir réécrit `ProjectVersion.txt`, la police de secours de TextMesh Pro et un réglage de couverture de code : **ne pas les committer**.
+  - **Unity 6.3 et les nouveaux scripts** : des `.cs` créés pendant le tout premier import du projet ont été ignorés par la compilation, même après des recompilations (« type introuvable »). La solution : les déplacer avec `AssetDatabase.MoveAsset`, ce qui les fait voir comme nouveaux.
+  - Le FBX animé (sans `bake_space_transform`, avec `bakeAxisConversion` dans Unity) arrive tourné de 180° : `ConstructeurScene` le remet face à la route.
+  - **Os que l'animation ne bouge pas** : Unity ne réécrit pas leur pose à chaque image. Un script qui les modifie dans `LateUpdate` empile donc ses changements, et l'os part à l'infini. `Gelee` garde la pose de base de chaque os et repart de là (`LirePoses` / `NoterPoses`).
+  - **Durée des clips** : `NommerClips` compare aussi les images de début et de fin. Sinon, une animation rallongée dans Blender restait coupée à l'ancienne durée dans Unity.
+  - **Tester un duel** : placer les coureurs avec `Coureur.Preparer(s, decalage)` (sur la piste), pas avec `Seabob.Placer`. Un coureur posé loin de son avancement sur la piste est aussitôt replacé (règle « perdu »).
+  - **Recompiler pendant le Play mode** casse la partie en cours (HUD nul, `NullReferenceException` à chaque image) : arrêter le Play mode avant.
+  - **Caméras qui filment dans une texture** : `Ambiance` remettait le ciel et le brouillard derrière toutes les caméras du jeu. Elle laisse maintenant tranquilles celles qui ont une `targetTexture` (fond transparent).
+  - **Photo dans une texture de rendu** : son contenu n'est pas garanti dans le temps (les portraits se vidaient). On la copie tout de suite dans une `Texture2D` (`ReadPixels`), qui reste.
+  - À la sortie du Play mode, le `MenuManager` du toolkit lance aussi une `EntryPointNotFoundException: BackToMenu` (`OnApplicationQuit`) : c'est normal dans l'éditeur.
+  - Dans l'éditeur, au bout de 60 s sans manette, le `MenuManager` du toolkit Anatidae appelle `BackToMenu` (une fonction de la page web de la borne) à chaque image : la console se remplit de `EntryPointNotFoundException`. Ça n'existe pas sur la borne ; pour tester longtemps, désactiver le `MenuManager` le temps du Play mode.
 
 ## Inspirations (`../inspirations/`)
 
@@ -233,7 +327,9 @@ Tout se génère en ligne de commande avec **Blender 5.2** (moteur EEVEE). L'ex�
 | `decor.py` | décor des niveaux (coraux, algues, rochers, maisons, canard, poissons, bulles, rayons de lumière ; et pour les tropiques : palmiers, buissons, tortue, paillote, nuages, éclaboussures, sillage d'écume, anémones lumineuses, bouées-anneaux) regroupé avec la classe `Lot` |
 | `niveau.py` | le circuit Récif Bonbon : tracé, piste, départ, turbos, perles, décor, coureurs et vues |
 | `niveau_lagon.py` | le circuit Volcan Plouf : tracé 3D, relief, eau, piste de sable, volcan, île, décor, coureurs et vues (`rapide` en 3e argument : 960x540, 16 échantillons, pour caler les caméras ; `export` comme vue : FBX et JSON pour Unity) |
-| `export_unity.py` | export vers Unity : couleurs cuites dans les sommets, un seul matériau, FBX ; mode `coureurs` (les 6 persos sur leur seabob) |
+| `export_unity.py` | export vers Unity : couleurs cuites dans les sommets, un seul matériau, FBX (utilisé par `animer.py` et `niveau_lagon.py`) |
+| `animer.py` | persos animés pour le jeu : squelette, pose sur le seabob, animations Rouler / Capacite / Ulti / Touche, FBX et projectiles ; `apercus` en 3e argument pour les images |
+| `planche_animations.ps1` | planche des animations d'un perso (`persos/<perso>/animations.png`) |
 | `planche.ps1` | planche de présentation d'un perso ou du seabob |
 | `planche_seabob.ps1` | planche des 6 prises |
 | `hud.ps1` | maquette d'écran de jeu |
@@ -283,14 +379,17 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
 - **Reflets** : l'eau reflète la lumière du « monde » (les rayons qui ne viennent pas de la caméra), pas le dégradé du ciel. Si cette lumière est presque blanche, l'eau devient blanche en vue rasante.
 - **Blender 5** : la sortie du nœud Attribut s'appelle « Factor » (l'identifiant `Fac` marche encore).
 - **Décor posé à la main** (paillote, canard…) : il ne vérifie pas les places réservées aux caméras. Une fois, la caméra du lagon s'est retrouvée dans la paillote.
+- **Blender en français** : sur ce PC, Blender traduit le nom des nouvelles données, donc un nœud créé par script s'appelle « BSDF Guidé… » et pas « Principled BSDF ». `atelier.py` ne le retrouve plus et toutes les couleurs sortent grises. `animer.py` coupe la traduction pendant qu'il tourne (`preferences.view.use_translate_new_dataname`). Les autres scripts appellent `nouvelle_scene()` (réglages d'usine), donc ils ne sont pas touchés.
+- **Images par seconde** : les `.blend` de l'équipe sont à 24 images/s ; `animer.py` passe la scène à 30 avant de créer les animations (sinon elles durent 25 % de trop dans Unity).
 
 ## Où on en est / la suite
 
 1. **En attente de l'équipe** :
-   - valider les 5 nouveaux persos ;
+   - tester les capacités dans Unity et dire ce qu'il faut régler (portées, durées, recharges, force des coups) ;
+   - confirmer que le « smack » du blobfish est bien un bisou ;
    - valider les poignées au bout des ailerons du seabob ;
    - valider le niveau Récif Bonbon et son nom ;
    - valider le niveau Volcan Plouf et son nom.
 2. Le **prototype Unity** de Volcan Plouf tourne (voir plus haut) ; à faire tester par l'équipe.
-3. Après validation, faire la **passe low-poly** des 6 persos et du seabob : 2 000 à 3 000 triangles, un seul matériau, export FBX, import dans le projet Unity (`../anatidae-toolkit/`), dans un dossier dédié au jeu.
+3. Faire la **passe low-poly** des 6 persos et du seabob (2 000 à 3 000 triangles, un seul matériau) : ils font encore 15 000 à 18 000 triangles chacun avec leur seabob. Le plus simple est de l'ajouter dans `animer.py`, avant la pose du squelette, pour garder les animations.
 4. **À côté** : l'API PHP du TD VPS (séance 3) n'a jamais été mise sur le VPS (erreur 404 le 2026-11-06). C'est à relancer si le sujet revient. C'est l'utilisateur qui tape lui-même son mot de passe.

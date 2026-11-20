@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace Plouf
 {
     /// <summary>
-    /// L'écran d'un joueur pendant la course : place, tour, chrono, perles, jauge de turbo, mini-carte et messages.
+    /// L'écran d'un joueur pendant la course : place, tour, chrono, perles, capacité et ulti, mini-carte et messages.
     /// Construit par code dans la zone d'écran de sa caméra (plein écran, ou une moitié en écran partagé).
     /// </summary>
     public class Hud : MonoBehaviour
@@ -15,14 +15,16 @@ namespace Plouf
         Canvas canevas;
         RectTransform zone;
         TMP_Text rang, tour, chrono, perles, message, alerte;
-        RectTransform jauge;
-        Image jaugeImage;
         RectTransform carte;
         RectTransform[] points;
         Vector2 carteMin, carteMax;
         float tailleCarte;
         float messageJusqua;
         float echelle = 1f;
+        Capacite capacite;
+        Image capaJauge, ultiJauge;
+        TMP_Text capaTexte, ultiTexte;
+        int ultisAffiches = -1;
 
         void Awake()
         {
@@ -72,14 +74,14 @@ namespace Plouf
             perle.gameObject.AddComponent<Outline>().effectColor = Ui.Indigo;
             perles = Ui.Texte(zone, "x 0", 60 * echelle, Color.white, new Vector2(0, 0), V(134, 36), V(150, 80), TextAlignmentOptions.Left);
 
-            // jauge de turbo (en bas au milieu)
-            Ui.Panneau(zone, new Vector2(0.5f, 0), V(0, 26), V(620, 78), fond);
-            Ui.Texte(zone, "TURBO", 36 * echelle, Ui.Cyan, new Vector2(0.5f, 0), V(-215, 40), V(170, 50));
-            Ui.Panneau(zone, new Vector2(0.5f, 0), V(80, 44), V(400, 42), Ui.Alpha(Color.white, 0.2f));
-            jaugeImage = Ui.Panneau(zone, new Vector2(0.5f, 0), V(-120, 44), V(400, 42), Ui.Cyan);
-            jauge = jaugeImage.rectTransform;
-            jauge.pivot = new Vector2(0f, 0f);
-            jauge.anchoredPosition = V(-120, 44);
+            // capacité (B5) et ulti (B6), en bas au milieu (il n'y a plus de turbo)
+            capacite = Coureur != null ? Coureur.GetComponent<Capacite>() : null;
+            ultisAffiches = -1;
+            if (capacite != null)
+            {
+                capaJauge = PetiteJauge(-175, $"B5 · {capacite.NomCapacite}", Ui.Jaune, out capaTexte);
+                ultiJauge = PetiteJauge(175, $"B6 · {capacite.NomUlti}", Ui.Rose, out ultiTexte);
+            }
 
             // mini-carte (en bas à droite)
             tailleCarte = 280 * echelle;
@@ -106,6 +108,26 @@ namespace Plouf
             // messages
             message = Ui.Texte(zone, "", 120 * echelle, Ui.Jaune, new Vector2(0.5f, 0.5f), V(0, 140), V(1400, 180), contour: 0.3f);
             alerte = Ui.Texte(zone, "", 64 * echelle, Ui.Rose, new Vector2(0.5f, 0.5f), V(0, 20), V(1200, 100), contour: 0.3f);
+        }
+
+        Image PetiteJauge(float x, string texte, Color couleur, out TMP_Text etiquette)
+        {
+            Ui.Panneau(zone, new Vector2(0.5f, 0), V(x, 26), V(320, 92), Ui.Alpha(Ui.Indigo, 0.65f));
+            etiquette = Ui.Texte(zone, texte, 34 * echelle, couleur, new Vector2(0.5f, 0), V(x, 62), V(310, 48));
+            Ui.Panneau(zone, new Vector2(0.5f, 0), V(x, 40), V(280, 18), Ui.Alpha(Color.white, 0.2f));
+            var plein = Ui.Panneau(zone, new Vector2(0.5f, 0), V(x - 140, 40), V(280, 18), couleur);
+            plein.rectTransform.pivot = new Vector2(0f, 0f);
+            plein.rectTransform.anchoredPosition = V(x - 140, 40);
+            return plein;
+        }
+
+        static void Remplir(Image jauge, TMP_Text etiquette, float valeur, Color couleur)
+        {
+            jauge.rectTransform.localScale = new Vector3(Mathf.Max(0.001f, valeur), 1f, 1f);
+            bool prete = valeur >= 1f;
+            var c = prete ? Color.Lerp(couleur, Color.white, Mathf.PingPong(Time.time * 3f, 0.6f)) : Ui.Alpha(couleur, 0.55f);
+            jauge.color = c;
+            etiquette.color = prete ? couleur : Ui.Alpha(couleur, 0.6f);
         }
 
         Texture2D DessinerCarte()
@@ -166,9 +188,17 @@ namespace Plouf
             chrono.text = Ui.Chrono(Coureur.Fini ? Coureur.TempsArrivee : course.Chrono);
             perles.text = $"x {Coureur.Perles}";
 
-            var sb = Coureur.Seabob;
-            jauge.localScale = new Vector3(Mathf.Max(0.001f, sb.JaugeTurbo), 1f, 1f);
-            jaugeImage.color = sb.EnTurbo ? Color.Lerp(Ui.Cyan, Color.white, Mathf.PingPong(Time.time * 6f, 1f)) : (sb.JaugeTurbo >= 0.33f ? Ui.Cyan : Ui.Alpha(Ui.Cyan, 0.5f));
+            if (capacite != null)
+            {
+                Remplir(capaJauge, capaTexte, capacite.Recharge01, Ui.Jaune);
+                // l'ulti se charge avec les perles ; entre parenthèses, combien il en reste pour la course
+                if (capacite.UltisRestants != ultisAffiches)
+                {
+                    ultisAffiches = capacite.UltisRestants;
+                    ultiTexte.text = $"B6 · {capacite.NomUlti} ({ultisAffiches})";
+                }
+                Remplir(ultiJauge, ultiTexte, ultisAffiches > 0 ? capacite.Ulti01 : 0f, ultisAffiches > 0 ? Ui.Rose : Color.gray);
+            }
 
             for (int i = 0; i < n; i++)
             {

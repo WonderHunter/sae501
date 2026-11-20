@@ -1,5 +1,5 @@
 # Export des modèles vers le projet Unity : FBX, couleurs cuites dans les sommets, un seul matériau par objet.
-#   blender.exe -b -P export_unity.py -- coureurs <dossier de sortie>
+#   (les coureurs animés s'exportent avec animer.py, plus avec ce script)
 # Le niveau s'exporte depuis son propre script : niveau_lagon.py -- <dossier> export
 #
 # Pourquoi cuire les couleurs : les matériaux procéduraux de Blender (dégradés, nacre...) ne passent pas en FBX.
@@ -160,6 +160,13 @@ def exporter_fbx(objets, chemin):
 # Les coureurs : chaque perso sur son seabob, en un seul objet
 # ---------------------------------------------------------------------------
 def coureurs(dossier):
+    """Ancien export des coureurs (persos refaits par script, sans squelette).
+    Remplacé par animer.py, qui part des persos de l'équipe et ajoute squelette et animations."""
+    raise SystemExit("export_unity.py coureurs est remplacé par animer.py : "
+                     "blender -b -P outils/animer.py -- tous ../sae501-unity-anatidae/Assets/Plouf/Modeles")
+
+
+def coureurs_sans_squelette(dossier):
     import persos as P
     import seabob as S
     for nom in P.CONSTRUCTEURS:

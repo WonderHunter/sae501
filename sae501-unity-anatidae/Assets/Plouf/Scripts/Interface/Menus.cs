@@ -4,13 +4,13 @@ using UnityEngine;
 
 namespace Plouf
 {
-    /// <summary>Écran titre (choix des persos, arrivée du joueur 2) et écran des résultats.</summary>
+    /// <summary>Écran titre et écran des résultats (le choix des persos est dans SelectionPersos).</summary>
     public class Menus : MonoBehaviour
     {
         Canvas canevas;
         GameObject titre;
         GameObject resultats;
-        TMP_Text grosTitre, j1, j2, invite;
+        TMP_Text grosTitre, invite;
         TMP_Text[] lignes;
         TMP_Text scores, rejouer;
 
@@ -31,13 +31,11 @@ namespace Plouf
             grosTitre = Ui.Texte(t, "VOLCAN PLOUF", 170, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -40), new Vector2(1600, 200), contour: 0.3f);
             Ui.Texte(t, "La course de seabobs sous l'eau... et dessus !", 46, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -230), new Vector2(1600, 70));
 
-            Ui.Panneau(t, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1500, 330), Ui.Alpha(Ui.Indigo, 0.75f));
-            j1 = Ui.Texte(t, "", 54, Ui.Jaune, new Vector2(0.5f, 0f), new Vector2(-370, 250), new Vector2(700, 80));
-            j2 = Ui.Texte(t, "", 54, Ui.Cyan, new Vector2(0.5f, 0f), new Vector2(370, 250), new Vector2(700, 80));
-            invite = Ui.Texte(t, "Appuie sur START pour plonger !", 64, Color.white, new Vector2(0.5f, 0f), new Vector2(0, 150), new Vector2(1400, 90), contour: 0.3f);
-            Ui.Texte(t, "Stick : diriger, monter et plonger   ·   B1 : accélérer   ·   B2 : freiner   ·   B3 : turbo   ·   B4 : se replacer",
-                26, Ui.CyanClair, new Vector2(0.5f, 0f), new Vector2(0, 82), new Vector2(1480, 50), contour: 0f);
-            Ui.Texte(t, "◄ ► sur le stick : choisir son perso   ·   START J2 : rejoindre la course",
+            Ui.Panneau(t, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1500, 250), Ui.Alpha(Ui.Indigo, 0.75f));
+            invite = Ui.Texte(t, "Appuie sur START pour choisir ton perso !", 64, Color.white, new Vector2(0.5f, 0f), new Vector2(0, 150), new Vector2(1400, 90), contour: 0.3f);
+            Ui.Texte(t, "Stick : diriger, monter et plonger   ·   B1 : accélérer   ·   B2 : freiner   ·   B4 : se replacer   ·   B5 : capacité   ·   B6 : ulti",
+                24, Ui.CyanClair, new Vector2(0.5f, 0f), new Vector2(0, 82), new Vector2(1800, 50), contour: 0f);
+            Ui.Texte(t, "START J2 : jouer à deux (écran partagé)",
                 28, Ui.Alpha(Color.white, 0.8f), new Vector2(0.5f, 0f), new Vector2(0, 46), new Vector2(1480, 44), contour: 0f);
         }
 
@@ -65,13 +63,6 @@ namespace Plouf
         {
             titre.SetActive(true);
             resultats.SetActive(false);
-        }
-
-        public void MajTitre(string nomJ1, string nomJ2)
-        {
-            j1.text = $"J1  ◄ {nomJ1} ►";
-            j2.text = nomJ2 == null ? "J2 : START pour rejoindre" : $"J2  ◄ {nomJ2} ►";
-            j2.color = nomJ2 == null ? Ui.Alpha(Ui.Cyan, 0.6f) : Ui.Cyan;
         }
 
         public void AfficherResultats(List<Coureur> classement, string texteScores)
