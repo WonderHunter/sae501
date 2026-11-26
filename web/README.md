@@ -87,6 +87,15 @@ Toute autre valeur est ignorée (dans la page et dans l'API).
 
 5. **Tester** : ouvrir `/retours/`, envoyer un avis, vérifier le message Discord et la page `/admin/`.
 
+## Le serveur actuel (installé le 2026-11-26)
+
+- `mmi24b02.mmi-troyes.fr`, site dans `/var/www/gestion-sae501`, servi par Apache avec **PHP 8.3 en FPM** (`php8.3-fpm`, utilisateur `www-data`).
+- Extension SQLite : `php8.3-sqlite3` (sans elle : « could not find driver »).
+- Base : `/var/www/bloub-donnees/retours.sqlite`, dossier à `www-data:www-data` en `750` (sans lui : « mkdir(): Permission denied »).
+- `api/config.php` en `640`, groupe `www-data` : lisible par PHP, pas par les autres comptes du serveur.
+- `.user.ini` (dans ce dossier, à déployer avec le reste) coupe l'affichage des erreurs PHP au public. PHP-FPM le relit au bout de 5 minutes au plus.
+- Journal d'erreurs : `/var/log/apache2/gestion-sae501_error.log`.
+
 ## Tester en local
 
 ```bash
