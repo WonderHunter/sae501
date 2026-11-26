@@ -34,7 +34,7 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
   2. **Version jeu (low-poly)** : seulement après validation. Cible : **2 000 à 3 000 triangles, un seul objet, un seul matériau** (un appel de dessin par perso), export FBX, import dans Unity.
 - Aucun nom de marque dans le jeu : le seabob n'affiche aucun logo.
 - **Git** : le repo est `WonderHunter/sae501` (privé), avec ce contenu dans `crea/`. **Interdiction de signer les commits ou les PR par Claude** : pas de `Co-Authored-By`, pas de « Generated with Claude Code ».
-  - Branches : `main` (prototype du 13/11) et `capacites-persos` (persos refaits, capacités, juice, sélection ; poussée par un collègue le 20/11, pas encore fusionnée dans `main`). Le travail se fait sur `capacites-persos`.
+  - Branches : `main` et `capacites-persos`. Le 2026-11-26, `main` a été avancée sur `capacites-persos` (avance rapide, `9170c4e`) : les deux sont identiques. Avant de pousser, toujours `git fetch` pour vérifier qu'un collègue n'a rien poussé entre-temps.
   - Les builds WebGL ne vont pas dans Git (`Build/`, `Builds/`, `*.zip`, `*.tar` sont ignorés).
 - **Blender par le MCP** : l'utilisateur préfère qu'on pilote **son Blender ouvert par le MCP Blender** plutôt qu'en ligne de commande. Ouvrir un fichier (`open_mainfile`, `read_homefile`) se fait dans un appel à part, jamais au milieu d'un script.
 
