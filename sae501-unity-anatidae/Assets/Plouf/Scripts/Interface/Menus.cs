@@ -1,18 +1,42 @@
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Plouf
 {
     /// <summary>Écran titre et écran des résultats (le choix des persos est dans SelectionPersos).</summary>
     public class Menus : MonoBehaviour
     {
+        /// <summary>Formulaire d'avis des joueurs (site de gestion) ; le QR code des résultats y mène avec la partie jouée.</summary>
+        public const string AdresseAvis = "https://gestion.sae501.lbalocchi.fr/retours/";
+        public const string CircuitAvis = "volcan-plouf";
+
         Canvas canevas;
         GameObject titre;
         GameObject resultats;
         TMP_Text grosTitre, invite;
         TMP_Text[] lignes;
         TMP_Text scores, rejouer;
+
+        // une carte « Ton avis ? » avec un QR code par joueur
+        class CarteAvis
+        {
+            public RectTransform boite;
+            public bool visible;
+            public Image fond;
+            public RawImage qr;
+            public TMP_Text joueur, legende;
+        }
+        readonly CarteAvis[] cartesAvis = new CarteAvis[2];
+        readonly Texture2D[] texturesAvis = new Texture2D[2];
+
+        // bandeau « entre ton nom » pendant la saisie Anatidae (qui est au-dessus de ce canevas)
+        GameObject bandeauNom;
+        TMP_Text texteNom;
+        GameObject classement, fondSaisie;
 
         void Awake()
         {
@@ -28,8 +52,8 @@ namespace Plouf
             titre = Ui.Rect("Titre", canevas.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920, 1080)).gameObject;
             var t = titre.transform;
             Ui.Panneau(t, new Vector2(0.5f, 1f), new Vector2(0, -20), new Vector2(1700, 300), Ui.Alpha(Ui.Indigo, 0.6f));
-            grosTitre = Ui.Texte(t, "VOLCAN PLOUF", 170, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -40), new Vector2(1600, 200), contour: 0.3f);
-            Ui.Texte(t, "La course de seabobs sous l'eau... et dessus !", 46, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -230), new Vector2(1600, 70));
+            grosTitre = Ui.Texte(t, "BLOUB BLOUB RACING", 128, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -40), new Vector2(1600, 200), contour: 0.3f);
+            Ui.Texte(t, "La course en scooter sous-marin, sous l'eau... et dessus !", 46, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -230), new Vector2(1600, 70));
 
             Ui.Panneau(t, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1500, 250), Ui.Alpha(Ui.Indigo, 0.75f));
             invite = Ui.Texte(t, "Appuie sur START pour choisir ton perso !", 64, Color.white, new Vector2(0.5f, 0f), new Vector2(0, 150), new Vector2(1400, 90), contour: 0.3f);
@@ -41,8 +65,10 @@ namespace Plouf
 
         void ConstruireResultats()
         {
-            resultats = Ui.Rect("Resultats", canevas.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100, 860)).gameObject;
-            var t = resultats.transform;
+            resultats = Ui.Rect("Resultats", canevas.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920, 1080)).gameObject;
+            // le classement, décalé à gauche pour laisser la place aux QR codes à droite
+            var t = Ui.Rect("Classement", resultats.transform, new Vector2(0.5f, 0.5f), new Vector2(-180, 0), new Vector2(1100, 860));
+            classement = t.gameObject;
             Ui.Panneau(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100, 860), Ui.Alpha(Ui.Indigo, 0.88f));
             Ui.Texte(t, "ARRIVÉE !", 110, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -20), new Vector2(1000, 140), contour: 0.3f);
             lignes = new TMP_Text[6];
@@ -51,12 +77,129 @@ namespace Plouf
                     TextAlignmentOptions.Left, 0.2f);
             scores = Ui.Texte(t, "", 48, Ui.Jaune, new Vector2(0.5f, 0f), new Vector2(0, 110), new Vector2(1000, 70));
             rejouer = Ui.Texte(t, "START pour rejouer", 42, Color.white, new Vector2(0.5f, 0f), new Vector2(0, 36), new Vector2(1000, 60));
+
+            for (int j = 0; j < cartesAvis.Length; j++)
+                cartesAvis[j] = ConstruireCarteAvis(resultats.transform, j);
+
+            // fond sombre derrière la saisie Anatidae (son texte blanc se lit mal sur le décor)
+            var fond = Ui.Rect("Fond saisie", resultats.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920, 1080)).gameObject.AddComponent<Image>();
+            fond.color = Ui.Alpha(Ui.Indigo, 0.9f);
+            fond.raycastTarget = false;
+            fondSaisie = fond.gameObject;
+            fondSaisie.SetActive(false);
+
+            // en bas de l'écran, sous la saisie Anatidae (elle occupe le milieu, de 260 à 820 px du haut)
+            var bandeau = Ui.Rect("Bandeau nom", resultats.transform, new Vector2(0.5f, 0f), new Vector2(0, 60), new Vector2(1100, 78));
+            Ui.Panneau(bandeau, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100, 78), Ui.Jaune);
+            texteNom = Ui.Texte(bandeau, "", 40, Ui.Indigo, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060, 70), contour: 0f);
+            bandeauNom = bandeau.gameObject;
+            bandeauNom.SetActive(false);
+        }
+
+        /// <summary>Pendant la saisie du nom (highscore Anatidae) : qui doit l'entrer. joueur = -1 en solo.</summary>
+        public void MontrerSaisieNom(int joueur, string nomPerso)
+        {
+            texteNom.text = joueur < 0
+                ? "Entre ton nom pour le classement de la borne !"
+                : $"Meilleur score : J{joueur + 1} ({nomPerso}), entre ton nom !";
+            bandeauNom.SetActive(true);
+        }
+
+        CarteAvis ConstruireCarteAvis(Transform parent, int j)
+        {
+            var carte = new CarteAvis();
+            // la carte est ancrée en haut : en solo on la raccourcit (pas de pastille « J1 · … »)
+            carte.boite = Ui.Rect("Avis J" + (j + 1), parent, new Vector2(0.5f, 0.5f), new Vector2(755, 0), new Vector2(340, 480));
+            var b = carte.boite.transform;
+            carte.fond = Ui.Panneau(b, new Vector2(0.5f, 1f), Vector2.zero, new Vector2(340, 480), Ui.Alpha(Ui.Indigo, 0.92f));
+            Ui.Texte(b, "TON AVIS ?", 50, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -12), new Vector2(320, 64), contour: 0.3f);
+            // fond blanc arrondi (la marge blanche fait partie du QR code)
+            Ui.Panneau(b, new Vector2(0.5f, 1f), new Vector2(0, -80), new Vector2(292, 292), Color.white);
+            carte.qr = Ui.Rect("QR", b, new Vector2(0.5f, 1f), new Vector2(0, -88), new Vector2(276, 276)).gameObject.AddComponent<RawImage>();
+            carte.qr.raycastTarget = false;
+            carte.legende = Ui.Texte(b, "Scanne avec ton téléphone", 21, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -382),
+                new Vector2(320, 32), contour: 0f);
+            carte.joueur = Ui.Texte(b, "J" + (j + 1), 26, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -422), new Vector2(320, 38), contour: 0.25f);
+            carte.boite.gameObject.SetActive(false);
+            return carte;
+        }
+
+        /// <summary>Adresse du formulaire d'avis avec la partie du joueur (lue par web/retours/retours.js).</summary>
+        public static string LienAvis(Coureur c, int place, int joueurs)
+        {
+            var lien = new StringBuilder(AdresseAvis);
+            lien.Append("?p=").Append(Code(c.nom));
+            lien.Append("&c=").Append(CircuitAvis);
+            lien.Append("&r=").Append(place);
+            if (c.Fini) lien.Append("&t=").Append(c.TempsArrivee.ToString("0.0", CultureInfo.InvariantCulture));
+            lien.Append("&j=").Append(joueurs);
+            return lien.ToString();
+        }
+
+        /// <summary>« Huître » -> « huitre » : le nom du perso tel que le site l'attend.</summary>
+        public static string Code(string nom)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in nom.ToLowerInvariant().Normalize(NormalizationForm.FormD))
+                if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark) sb.Append(ch == ' ' ? '-' : ch);
+            return sb.ToString();
+        }
+
+        static Texture2D TextureQr(string texte, Texture2D existante)
+        {
+            bool[,] m = QrCode.Encoder(texte);
+            int n = m.GetLength(0), marge = 2, taille = n + 2 * marge;
+            var tex = existante != null && existante.width == taille ? existante
+                : new Texture2D(taille, taille, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[taille * taille];
+            var noir = new Color32(26, 11, 76, 255);       // indigo du jeu : bien assez sombre pour les lecteurs
+            var blanc = new Color32(255, 255, 255, 255);
+            for (int y = 0; y < taille; y++)
+                for (int x = 0; x < taille; x++)
+                {
+                    int mx = x - marge, my = (taille - 1 - y) - marge;   // une texture se remplit par le bas
+                    bool estNoir = mx >= 0 && my >= 0 && mx < n && my < n && m[my, mx];
+                    pixels[y * taille + x] = estNoir ? noir : blanc;
+                }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            return tex;
+        }
+
+        void AfficherAvis(List<Coureur> classement)
+        {
+            var joueurs = new List<Coureur>();
+            foreach (var c in classement) if (c.EstJoueur) joueurs.Add(c);
+            joueurs.Sort((a, b) => a.Joueur.CompareTo(b.Joueur));
+            for (int j = 0; j < cartesAvis.Length; j++)
+            {
+                var carte = cartesAvis[j];
+                bool visible = j < joueurs.Count;
+                carte.visible = visible;
+                carte.boite.gameObject.SetActive(visible);
+                if (!visible) continue;
+                var c = joueurs[j];
+                string lien = LienAvis(c, classement.IndexOf(c) + 1, joueurs.Count);
+                texturesAvis[j] = TextureQr(lien, texturesAvis[j]);
+                carte.qr.texture = texturesAvis[j];
+                // seul : la carte au milieu à droite, sans pastille ; à deux : J1 en haut, J2 en bas
+                bool duo = joueurs.Count > 1;
+                float hauteur = duo ? 480 : 430;
+                carte.fond.rectTransform.sizeDelta = new Vector2(340, hauteur);
+                carte.boite.sizeDelta = new Vector2(340, hauteur);
+                carte.boite.anchoredPosition = new Vector2(755, duo ? (j == 0 ? 250 : -250) : 0);
+                carte.joueur.gameObject.SetActive(duo);
+                carte.joueur.text = $"J{c.Joueur + 1} · {c.nom}";
+                carte.joueur.color = c.Joueur == 0 ? Ui.Jaune : Ui.Cyan;   // mêmes couleurs que J1 / J2 dans le classement
+            }
         }
 
         public void Cacher()
         {
             titre.SetActive(false);
             resultats.SetActive(false);
+            if (bandeauNom != null) bandeauNom.SetActive(false);
+            if (fondSaisie != null) fondSaisie.SetActive(false);
         }
 
         public void AfficherTitre()
@@ -69,6 +212,7 @@ namespace Plouf
         {
             titre.SetActive(false);
             resultats.SetActive(true);
+            this.classement.SetActive(true);   // le panneau (le paramètre du même nom est la liste des coureurs)
             for (int i = 0; i < lignes.Length; i++)
             {
                 if (i >= classement.Count) { lignes[i].text = ""; continue; }
@@ -79,6 +223,7 @@ namespace Plouf
                 lignes[i].color = c.EstJoueur ? Color.white : Ui.Alpha(Color.white, 0.75f);
             }
             scores.text = texteScores;
+            AfficherAvis(classement);
         }
 
         void Update()
@@ -89,7 +234,19 @@ namespace Plouf
                 grosTitre.transform.localScale = Vector3.one * (1f + 0.03f * Mathf.Sin(Time.time * 1.7f));
             }
             if (resultats.activeSelf)
-                rejouer.alpha = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.time * 2.5f));
+            {
+                bool saisie = Anatidae.HighscoreManager.IsHighscoreInputScreenShown;
+                if (bandeauNom.activeSelf && !saisie) bandeauNom.SetActive(false);
+                // pendant la saisie du nom, l'écran est à elle ; le classement et les QR codes reviennent après
+                if (classement.activeSelf == saisie)
+                {
+                    classement.SetActive(!saisie);
+                    fondSaisie.SetActive(saisie);
+                    foreach (var carte in cartesAvis) carte.boite.gameObject.SetActive(!saisie && carte.qr.texture != null && carte.visible);
+                }
+                // tant que le nom n'est pas entré, START / B1 servent à la saisie, pas à rejouer
+                rejouer.alpha = saisie ? 0f : 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.time * 2.5f));
+            }
         }
     }
 }

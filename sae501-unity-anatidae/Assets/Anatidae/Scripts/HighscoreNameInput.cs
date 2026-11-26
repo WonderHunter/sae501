@@ -63,12 +63,15 @@ namespace Anatidae {
         {
             letterCaroussel.anchoredPosition = Vector2.Lerp(letterCaroussel.anchoredPosition, new Vector2(-carousselLetterIndex * 140, 0), Time.deltaTime * 10);
 
-            neutralInput = Input.GetAxisRaw("P1_Horizontal") > -.9f && Input.GetAxisRaw("P1_Horizontal") < .9f;
+            // Bloub Bloub Racing : J1 ou J2 peut saisir le nom (le meilleur score de la partie), d'où les deux sticks
+            float horizontal = Input.GetAxisRaw("P1_Horizontal");
+            if (Mathf.Abs(Input.GetAxisRaw("P2_Horizontal")) > Mathf.Abs(horizontal)) horizontal = Input.GetAxisRaw("P2_Horizontal");
+            neutralInput = horizontal > -.9f && horizontal < .9f;
 
-            if ((Input.GetAxisRaw("P1_Horizontal") < -.9f && neutralInput) || (Input.GetAxisRaw("P1_Horizontal") > .9f && neutralInput) || lastKeyInputTime + repeatTime < Time.time) {
+            if ((horizontal < -.9f && neutralInput) || (horizontal > .9f && neutralInput) || lastKeyInputTime + repeatTime < Time.time) {
                 neutralInput = false;
-                inputLeft = Input.GetAxisRaw("P1_Horizontal") < -.9f;
-                inputRight = Input.GetAxisRaw("P1_Horizontal") > .9f;
+                inputLeft = horizontal < -.9f;
+                inputRight = horizontal > .9f;
             }
 
             if (inputLeft)
@@ -88,7 +91,7 @@ namespace Anatidae {
                 lastKeyInputTime = Time.time;
 
             }
-            else if (Input.GetButtonDown("P1_B1"))
+            else if (Input.GetButtonDown("P1_B1") || Input.GetButtonDown("P2_B1"))
             {
                 if (carousselLetterIndex == alphabet.Length - 2) { // Submit
                     HighscoreManager.PlayerName = Regex.Replace(new string(playerName), @"\0", "_");

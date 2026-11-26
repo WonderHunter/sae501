@@ -11,7 +11,7 @@ namespace Plouf
     /// </summary>
     public class Course : MonoBehaviour
     {
-        public const string NomJeu = "VolcanPlouf";
+        public const string NomJeu = "BloubBloubRacing";   // = nom du dossier du build sur la borne (public/BloubBloubRacing/)
 
         public static Course Instance { get; private set; }
 
@@ -50,7 +50,26 @@ namespace Plouf
                 var coureur = c;
                 coureur.Seabob.Plouf += force => Effets.Gerbe(coureur.transform.position, force);
             }
-            if (Anatidae.HighscoreManager.Instance != null) StartCoroutine(Anatidae.HighscoreManager.FetchHighscores());
+            if (Anatidae.HighscoreManager.Instance != null)
+            {
+                StartCoroutine(Anatidae.HighscoreManager.FetchHighscores());
+                // l'interface Anatidae (saisie du nom, highscores) doit passer au-dessus de nos menus (ordre 5)
+                var canevasAnatidae = Anatidae.HighscoreManager.Instance.GetComponentInParent<Canvas>(true);
+                if (canevasAnatidae == null) canevasAnatidae = Anatidae.HighscoreManager.Instance.GetComponentInChildren<Canvas>(true);
+                if (canevasAnatidae != null)
+                {
+                    var racine = canevasAnatidae.rootCanvas;
+                    racine.sortingOrder = 20;
+                    // le panneau du toolkit est fait en pixels pour du 1920x1080 (la borne) : même rendu dans l'éditeur
+                    if (racine.GetComponent<UnityEngine.UI.CanvasScaler>() == null)
+                    {
+                        var echelle = racine.gameObject.AddComponent<UnityEngine.UI.CanvasScaler>();
+                        echelle.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                        echelle.referenceResolution = new Vector2(1920, 1080);
+                        echelle.matchWidthOrHeight = 0.5f;
+                    }
+                }
+            }
             selection = SelectionPersos.Creer(this);
             AllerAuTitre();
         }
@@ -279,26 +298,31 @@ namespace Plouf
             minuteur = 0f;
             MajClassement();
             var texte = new System.Text.StringBuilder();
-            int meilleurScore = 0;
+            int meilleurScore = -1, meilleurJoueur = 0;
             for (int j = 0; j < NbJoueurs; j++)
             {
                 var c = coureurs[choix[j]];
                 int score = CalculerScore(c);
-                meilleurScore = Mathf.Max(meilleurScore, score);
+                if (score > meilleurScore) { meilleurScore = score; meilleurJoueur = j; }
                 texte.Append(j > 0 ? "     " : "").Append($"J{j + 1} : {score} pts");
             }
             foreach (var h in huds) h.Cacher();
             menus.AfficherResultats(Classement, texte.ToString());
-            EnvoyerScore(meilleurScore);
+            EnvoyerScore(meilleurScore, meilleurJoueur);
+            StartCoroutine(Statistiques.Envoyer(this, meilleurScore, meilleurJoueur));   // la partie, vers l'API du site de gestion
         }
 
-        /// <summary>Highscore sur la borne : saisie du pseudo la première fois, envoi direct ensuite.</summary>
-        void EnvoyerScore(int score)
+        /// <summary>
+        /// Highscore Anatidae : à chaque arrivée, le meilleur des joueurs (J1 ou J2) entre son nom (3 lettres, au stick
+        /// et avec B1, J1 ou J2) et son score part au serveur de la borne. On le demande à chaque partie, même hors du
+        /// top 10 et même si un nom a déjà été saisi : ce sont des données qu'on récupère (un autre joueur a pu prendre
+        /// la place). Hors de la borne, l'envoi échoue sans gêner le jeu (erreur dans la console).
+        /// </summary>
+        void EnvoyerScore(int score, int joueur)
         {
-            if (Anatidae.HighscoreManager.Instance == null || !Anatidae.HighscoreManager.HasFetchedHighscores) return;
-            if (!Anatidae.HighscoreManager.IsHighscore(score)) return;
-            if (Anatidae.HighscoreManager.PlayerName == null) Anatidae.HighscoreManager.ShowHighscoreInput(score);
-            else StartCoroutine(Anatidae.HighscoreManager.SetHighscore(Anatidae.HighscoreManager.PlayerName, score));
+            if (Anatidae.HighscoreManager.Instance == null) return;
+            Anatidae.HighscoreManager.ShowHighscoreInput(score);
+            menus.MontrerSaisieNom(NbJoueurs > 1 ? joueur : -1, coureurs[choix[joueur]].nom);
         }
 
         /// <summary>Points de place (1er : 6000 … 6e : 1000) + 100 par perle + bonus de temps.</summary>
