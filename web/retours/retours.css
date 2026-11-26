@@ -1,0 +1,235 @@
+/* Formulaire de retours · Bloub Bloub Racing — charte du jeu */
+:root {
+  --jaune: #ffe500;
+  --orange: #ff9400;
+  --violet: #884aeb;
+  --violet-fonce: #48238a;
+  --indigo: #1a0b4c;
+  --bleu: #2379ae;
+  --cyan: #0fcffe;
+  --cyan-clair: #c5fafe;
+  --rose: #ff6f91;
+  --blanc: #ffffff;
+  --ombre: rgba(26, 11, 76, 0.55);
+  --erreur: #c0143c;
+
+  --rayon-carte: 28px;
+  --rayon-petit: 18px;
+  --trait: 4px;
+  --decalage: 6px 8px 0 var(--ombre);
+  --police-titre: "Nunito", system-ui, sans-serif;
+  --police-texte: "DM Sans", system-ui, sans-serif;
+  --rebond: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }  /* sinon un display: grid/flex l'emporte sur l'attribut hidden */
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--police-texte);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--indigo);
+  background: radial-gradient(ellipse 120% 70% at 50% 0%, #3fd6ff 0%, var(--bleu) 55%, #0b2f66 100%) fixed, #0b2f66;
+  overflow-x: hidden;
+}
+
+/* bulles qui montent dans le fond */
+.bulles { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+.bulles span {
+  position: absolute; bottom: -60px; border-radius: 50%;
+  border: 3px solid rgba(197, 250, 254, 0.6);
+  animation: monte 14s linear infinite;
+}
+.bulles span:nth-child(1) { left: 6%;  width: 22px; height: 22px; animation-delay: 0s; }
+.bulles span:nth-child(2) { left: 22%; width: 12px; height: 12px; animation-delay: 5s; animation-duration: 11s; }
+.bulles span:nth-child(3) { left: 48%; width: 30px; height: 30px; animation-delay: 2s; animation-duration: 17s; }
+.bulles span:nth-child(4) { left: 70%; width: 16px; height: 16px; animation-delay: 8s; }
+.bulles span:nth-child(5) { left: 86%; width: 26px; height: 26px; animation-delay: 3.5s; animation-duration: 15s; }
+.bulles span:nth-child(6) { left: 94%; width: 10px; height: 10px; animation-delay: 10s; animation-duration: 12s; }
+@keyframes monte {
+  to { transform: translateY(-115vh) translateX(18px); }
+}
+
+.page {
+  position: relative; z-index: 1;
+  width: min(100% - 32px, 560px);
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) 0 max(40px, env(safe-area-inset-bottom));
+}
+
+/* ---------- en-tête ---------- */
+.entete { text-align: center; margin-bottom: 20px; }
+.couverture {
+  display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover;
+  border-radius: var(--rayon-carte); border: var(--trait) solid var(--indigo); box-shadow: var(--decalage);
+  background: var(--bleu);
+}
+.titre {
+  margin: 22px 0 6px;
+  font-family: var(--police-titre); font-weight: 900; font-size: clamp(2.2rem, 9vw, 3rem); line-height: 1.05;
+  text-transform: uppercase; letter-spacing: 0.01em;
+  color: var(--jaune);
+  -webkit-text-stroke: 9px var(--indigo); paint-order: stroke fill;
+  text-shadow: 4px 6px 0 var(--ombre);
+}
+.sous-titre { margin: 0 auto; max-width: 30ch; color: var(--blanc); font-size: 1.0625rem; font-weight: 500; }
+.sous-titre strong { font-weight: 700; color: var(--cyan-clair); }
+
+/* ---------- la partie jouée ---------- */
+.partie {
+  display: flex; align-items: center; gap: 12px;
+  margin: 0 0 16px; padding: 8px 16px 8px 8px;
+  background: var(--indigo); color: var(--blanc);
+  border-radius: 999px; box-shadow: var(--decalage);
+}
+.partie-perso { width: 56px; height: 56px; border-radius: 50%; background: var(--violet-fonce); object-fit: contain; flex: none; }
+.partie-texte { margin: 0; font-weight: 700; font-size: 0.9375rem; }
+.partie-texte b { color: var(--jaune); }
+
+/* ---------- cartes ---------- */
+.formulaire { display: grid; gap: 16px; }
+.carte {
+  margin: 0; min-width: 0;
+  padding: 20px 18px 18px;
+  background: var(--blanc);
+  border: var(--trait) solid var(--indigo); border-radius: var(--rayon-carte);
+  box-shadow: var(--decalage);
+}
+fieldset.carte { padding-top: 20px; }
+/* une légende de fieldset se pose sur la bordure par défaut : on la remet dans la carte */
+fieldset.carte > legend.question { float: left; width: 100%; }
+fieldset.carte > legend.question + * { clear: both; }
+.question {
+  display: flex; align-items: center; gap: 10px;
+  padding: 0; margin: 0 0 14px;
+  font-family: var(--police-titre); font-weight: 900; font-size: 1.25rem; line-height: 1.2; color: var(--indigo);
+}
+.num {
+  display: inline-grid; place-items: center; flex: none;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--jaune); border: 3px solid var(--indigo);
+  font-size: 1rem;
+}
+.facultatif { font-family: var(--police-texte); font-weight: 500; font-size: 0.9375rem; color: #4a3d78; }
+.aide { margin: -6px 0 10px; font-size: 0.9375rem; color: #4a3d78; }
+
+/* champs radio cachés mais accessibles (clavier + lecteurs d'écran) */
+.note input, .perso input, .choix input {
+  position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none;
+}
+
+/* ---------- 1. les têtes ---------- */
+.notes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.note {
+  position: relative; display: grid; justify-items: center; gap: 4px;
+  padding: 8px 2px 6px; min-height: 92px;
+  border-radius: var(--rayon-petit); border: 3px solid transparent;
+  cursor: pointer; text-align: center;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.25s var(--rebond);
+}
+.note svg { width: 100%; max-width: 54px; height: auto; transition: transform 0.25s var(--rebond); }
+.note span { font-weight: 700; font-size: 0.8125rem; line-height: 1.15; }
+.visage { fill: var(--v); stroke: var(--indigo); stroke-width: 4; }
+.oeil { fill: var(--indigo); }
+.bouche, .trait { fill: none; stroke: var(--indigo); stroke-width: 4; stroke-linecap: round; }
+.bouche-pleine { fill: var(--indigo); stroke: var(--indigo); stroke-width: 3; stroke-linejoin: round; }
+.etoile { fill: var(--blanc); stroke: var(--indigo); stroke-width: 2.5; stroke-linejoin: round; }
+.note:hover svg { transform: translateY(-3px); }
+.note:has(input:checked) { background: #fff8b8; border-color: var(--indigo); }
+.note:has(input:checked) svg { transform: scale(1.14) rotate(-4deg); }
+.note:has(input:focus-visible) { outline: 3px solid var(--violet); outline-offset: 2px; }
+
+/* ---------- 2. les persos ---------- */
+.persos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.perso {
+  position: relative; display: grid; justify-items: center; gap: 2px;
+  padding: 8px 4px 10px; min-height: 44px;
+  background: #eefcff; border: 3px solid #b7eef8; border-radius: var(--rayon-petit);
+  cursor: pointer; text-align: center;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.25s var(--rebond);
+}
+.perso img { width: 100%; max-width: 88px; height: auto; aspect-ratio: 1; object-fit: contain; transition: transform 0.25s var(--rebond); }
+.perso span { font-weight: 700; font-size: 0.8125rem; line-height: 1.15; }
+.perso:hover img { transform: translateY(-3px) rotate(-3deg); }
+.perso:has(input:checked) { background: var(--jaune); border-color: var(--indigo); transform: translateY(-2px); box-shadow: 3px 4px 0 var(--ombre); }
+.perso:has(input:checked) img { transform: scale(1.08); }
+.perso:has(input:focus-visible) { outline: 3px solid var(--violet); outline-offset: 2px; }
+
+/* ---------- 3-4-6. textes ---------- */
+textarea, input[type="text"] {
+  display: block; width: 100%;
+  padding: 12px 14px;
+  font: inherit; font-size: 1rem; color: var(--indigo);
+  background: #f7f5ff; border: 3px solid #cfc6f2; border-radius: var(--rayon-petit);
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+textarea { resize: vertical; min-height: 92px; }
+textarea:focus, input[type="text"]:focus { outline: none; border-color: var(--violet); background: var(--blanc); box-shadow: 0 0 0 3px rgba(136, 74, 235, 0.25); }
+.compteur { margin: 6px 2px 0; text-align: right; font-size: 0.8125rem; color: #4a3d78; }
+
+/* ---------- 5. oui / peut-être / non ---------- */
+.choix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.choix label { position: relative; cursor: pointer; }
+.choix span {
+  display: grid; place-items: center; min-height: 52px; padding: 0 6px;
+  font-family: var(--police-titre); font-weight: 900; font-size: 1.0625rem;
+  background: #f1eefd; border: 3px solid #cfc6f2; border-radius: 999px;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.25s var(--rebond);
+}
+.choix label:hover span { border-color: var(--violet); }
+.choix input:checked + span { background: var(--violet); border-color: var(--indigo); color: var(--blanc); transform: scale(1.04); }
+.choix input:focus-visible + span { outline: 3px solid var(--orange); outline-offset: 2px; }
+
+/* ---------- envoi ---------- */
+.piege { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.erreur { margin: 10px 0 0; font-weight: 700; color: var(--erreur); }
+.carte.a-corriger { border-color: var(--erreur); box-shadow: 6px 8px 0 rgba(192, 20, 60, 0.45); }
+.erreur-envoi { margin: 0; padding: 12px 16px; background: #ffe3ea; border: 3px solid var(--erreur); border-radius: var(--rayon-petit); }
+
+.bouton {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; min-height: 60px; padding: 0 24px;
+  font-family: var(--police-titre); font-weight: 900; font-size: 1.3125rem; text-transform: uppercase; letter-spacing: 0.02em;
+  color: var(--indigo); text-decoration: none;
+  background: var(--jaune); border: var(--trait) solid var(--indigo); border-radius: 999px;
+  box-shadow: var(--decalage);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.18s ease;
+}
+.bouton:hover { background: #fff04d; }
+.bouton:active { transform: translate(4px, 5px); box-shadow: 2px 3px 0 var(--ombre); }
+.bouton:focus-visible { outline: 4px solid var(--blanc); outline-offset: 3px; }
+.bouton[disabled] { cursor: progress; opacity: 0.85; }
+.roue {
+  display: none; width: 22px; height: 22px; border-radius: 50%;
+  border: 4px solid rgba(26, 11, 76, 0.25); border-top-color: var(--indigo);
+  animation: tourne 0.8s linear infinite;
+}
+.bouton.envoi .roue { display: inline-block; }
+@keyframes tourne { to { transform: rotate(360deg); } }
+.bouton-secondaire { background: var(--cyan-clair); margin-top: 8px; font-size: 1.0625rem; min-height: 54px; }
+
+.vie-privee { margin: 0; text-align: center; font-size: 0.875rem; color: var(--cyan-clair); }
+
+/* ---------- merci ---------- */
+.merci { text-align: center; padding: 28px 22px 26px; animation: arrive 0.5s var(--rebond); }
+.merci:focus { outline: none; }
+.merci-bulle { width: 112px; height: 112px; }
+.titre-merci { margin-top: 6px; }
+.merci p { margin: 0 0 14px; font-size: 1.0625rem; font-weight: 500; }
+@keyframes arrive { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+@media (min-width: 640px) {
+  .page { padding-top: 40px; }
+  .carte { padding: 24px 26px 22px; }
+  .note span, .perso span { font-size: 0.875rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .bulles { display: none; }
+}

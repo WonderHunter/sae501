@@ -18,3 +18,12 @@ desktop.ini
 
 # images des aperçus d'animation (regénérées par crea/outils/animer.py ... apercus) ; seule la planche animations.png est gardée
 crea/persos/*/animations/
+
+# site de gestion : la config (webhook, mot de passe) et les données restent sur le serveur
+web/api/config.php
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# rendus intermédiaires des vidéos de lancement (/brag) : la vidéo finale est dans crea/promo/
+/brag-output*/

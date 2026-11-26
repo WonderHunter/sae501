@@ -1,0 +1,58 @@
+/* Page /admin : reprend retours.css, quelques ajouts */
+.page-large { width: min(100% - 32px, 880px); }
+.connexion { display: grid; gap: 12px; max-width: 420px; margin: 0 auto; }
+.connexion .question { margin-bottom: 0; }
+input[type="password"] {
+  display: block; width: 100%; padding: 12px 14px; font: inherit; color: var(--indigo);
+  background: #f7f5ff; border: 3px solid #cfc6f2; border-radius: var(--rayon-petit);
+}
+input[type="password"]:focus { outline: none; border-color: var(--violet); box-shadow: 0 0 0 3px rgba(136, 74, 235, 0.25); }
+
+.chiffres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+.chiffre { display: grid; text-align: center; padding: 16px 8px; }
+.chiffre b { font-family: var(--police-titre); font-weight: 900; font-size: clamp(1.8rem, 7vw, 2.6rem); line-height: 1; }
+.chiffre span { font-size: 0.875rem; font-weight: 500; color: #4a3d78; }
+
+.barres { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.barres li { display: grid; grid-template-columns: 40px 120px 1fr 32px; align-items: center; gap: 10px; }
+.barres img { width: 40px; height: 40px; object-fit: contain; }
+.barre-nom { font-weight: 700; }
+.barre { height: 16px; background: #eefcff; border: 3px solid var(--indigo); border-radius: 999px; overflow: hidden; }
+.barre span { display: block; height: 100%; background: var(--jaune); }
+.barres b { text-align: right; }
+
+.actions { display: flex; gap: 12px; margin: 16px 0; }
+.actions .bouton, .actions form { flex: 1; margin: 0; }
+.bouton-discret { background: var(--blanc); font-size: 1.0625rem; min-height: 54px; }
+
+.liste { display: grid; gap: 12px; }
+.avis header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.pastille-note { padding: 4px 14px; border-radius: 999px; border: 3px solid var(--indigo); font-weight: 700; background: var(--jaune); }
+.note-1 .pastille-note { background: var(--cyan-clair); }
+.note-2 .pastille-note { background: var(--cyan); }
+.note-3 .pastille-note { background: var(--orange); }
+.note-4 .pastille-note { background: var(--rose); }
+.avis-qui { font-size: 0.9375rem; color: #4a3d78; }
+.avis p { margin: 6px 0 0; }
+.avis-meta { font-size: 0.875rem; color: #4a3d78; }
+.vide { text-align: center; }
+
+@media (max-width: 560px) {
+  .barres li { grid-template-columns: 36px 1fr 28px; }
+  .barre { grid-column: 1 / -1; }
+  .actions { flex-direction: column; }
+}
+
+/* parties */
+.titre-section { font-size: clamp(1.6rem, 6vw, 2.2rem); margin: 28px 0 14px; text-align: center; }
+.tableau-defile { overflow-x: auto; }
+.tableau { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tableau th, .tableau td { padding: 8px 10px; text-align: left; border-bottom: 2px solid #ece8fb; white-space: nowrap; }
+.tableau thead th { font-family: var(--police-titre); font-weight: 900; font-size: 0.9375rem; color: #4a3d78; }
+.tableau tbody th { font-weight: 700; }
+.tableau img { width: 32px; height: 32px; object-fit: contain; vertical-align: middle; }
+.classement-noms { margin: 0; padding-left: 1.6em; display: grid; gap: 6px; }
+.classement-noms b { font-family: var(--police-titre); font-weight: 900; font-size: 1.125rem; letter-spacing: 0.08em; }
+.classement-noms span { color: #4a3d78; }
+.actions { flex-wrap: wrap; }
+.titre-premier { margin-top: 0; }

@@ -1,0 +1,5 @@
+# Seul retours.php est appelable depuis le web ; lib.php et la config ne le sont pas.
+<FilesMatch "^(lib|config.*)\.php$">
+    Require all denied
+</FilesMatch>
+Options -Indexes
