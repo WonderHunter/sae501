@@ -499,6 +499,28 @@ def camera(scene, cible, direction, distance, focale=40):
     return obj
 
 
+def survol(scene, cam, points, cibles, n):
+    """Caméra de drone animée sur n images (comme l'intro d'une course) : position sur une courbe de Bézier
+    à 4 points, regard qui glisse de cibles[0] à cibles[1], départ et arrivée en douceur."""
+    p0, p1, p2, p3 = (Vector(p) for p in points)
+    c0, c1 = Vector(cibles[0]), Vector(cibles[1])
+    cam.rotation_mode = "QUATERNION"
+    precedent = None
+    for f in range(n):
+        u = f / max(1, n - 1)
+        u = u * u * (3 - 2 * u)
+        a = 1 - u
+        pos = a ** 3 * p0 + 3 * a * a * u * p1 + 3 * a * u * u * p2 + u ** 3 * p3
+        q = (c0.lerp(c1, u) - pos).to_track_quat("-Z", "Y")
+        if precedent is not None and precedent.dot(q) < 0:
+            q.negate()
+        precedent = q
+        cam.location, cam.rotation_quaternion = pos, q
+        cam.keyframe_insert("location", frame=f + 1)
+        cam.keyframe_insert("rotation_quaternion", frame=f + 1)
+    scene.frame_start, scene.frame_end = 1, n
+
+
 def reglages(scene, largeur, hauteur):
     for moteur in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES"):
         try:

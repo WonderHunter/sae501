@@ -460,6 +460,14 @@ def coureurs(c, s0):
 # ---------------------------------------------------------------------------
 # Vues
 # ---------------------------------------------------------------------------
+# Survol au drone pour la vidéo de lancement (vue "survol") : 4 points de Bézier pour la caméra, 2 cibles du regard
+SURVOL = {
+    "images": 68,
+    "points": [(-150, -140, 115), (-40, -185, 95), (85, -150, 75), (120, -75, 52)],
+    "cibles": [(3, 14, -6), (8, 18, -2)],
+}
+
+
 def viser(cam, position, cible):
     cam.location = position
     cam.rotation_euler = (Vector(cible) - Vector(position)).to_track_quat("-Z", "Y").to_euler()
@@ -508,6 +516,13 @@ def main():
     scene.collection.objects.link(cam)
     scene.camera = cam
     centre = Vector((3, 8, 0))
+
+    if "survol" in vues:
+        # survol au drone (vidéo de lancement) : caméra animée sur SURVOL images, rien n'est rendu ici
+        brume.inputs["Density"].default_value = 0.0035
+        donnees.type, donnees.lens = "PERSP", 28
+        A.survol(scene, cam, SURVOL["points"], SURVOL["cibles"], SURVOL["images"])
+        return scene
 
     if "aerienne" in vues:
         brume.inputs["Density"].default_value = 0.0035

@@ -1097,6 +1097,14 @@ def exporter(c, dossier, anneaux, s_cerceau, fleches, lignes_perles, p_geyser):
 # ---------------------------------------------------------------------------
 # Vues
 # ---------------------------------------------------------------------------
+# Survol au drone pour la vidéo de lancement (vue "survol") : 4 points de Bézier pour la caméra, 2 cibles du regard
+SURVOL = {
+    "images": 68,
+    "points": [(-190, -200, 150), (-60, -230, 120), (60, -190, 95), (110, -120, 70)],
+    "cibles": [(-24, 0, -4), (-8, 10, 4)],
+}
+
+
 def viser(cam, position, cible):
     cam.location = position
     cam.rotation_mode = "XYZ"
@@ -1209,8 +1217,15 @@ def main():
         A.rendre(scene, os.path.join(dossier, nom))
         info("rendu", nom)
 
-    if "lagon" in vues or "aerienne" in vues or "plan" in vues:
+    if "lagon" in vues or "aerienne" in vues or "plan" in vues or "survol" in vues:
         peloton_surface(s_lagon, "lagon")
+
+    if "survol" in vues:
+        # survol au drone (vidéo de lancement) : la caméra est animée sur SURVOL images, rien n'est rendu ici
+        ambiance(False, opacite_eau=0.9, vue="lagon")
+        donnees.type, donnees.lens = "PERSP", 28
+        A.survol(scene, cam, SURVOL["points"], SURVOL["cibles"], SURVOL["images"])
+        return scene
 
     if "lagon" in vues:
         ambiance(False, vue="lagon")
