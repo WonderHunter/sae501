@@ -4,6 +4,7 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
 
 ## Le projet
 
+- Le jeu s'appelle **Bloub Bloub Racing** (choisi le 2026-11-20 ; avant : « Course de Poissons Globe Drôles »). Dans un texte public, dire « scooter sous-marin » et jamais « Seabob », qui est une marque.
 - Jeu pour la **borne d'arcade Anatidae** : Unity, export WebGL en 1920x1080, 2 joueurs. La borne n'a pas de carte graphique, donc il faut surveiller le nombre de faces.
 - Le brief de l'équipe :
   - un jeu de **course** ;
@@ -23,6 +24,7 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
   | le véhicule | `seabob/` |
   | un niveau | `niveaux/<niveau>/` |
   | les scripts partagés | `outils/` |
+  | les visuels de promo (couverture…) | `promo/` |
 
   Ne jamais mélanger deux persos ou deux niveaux dans un même dossier.
 - Répondre en **français, ton décontracté**.
@@ -32,6 +34,20 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
   2. **Version jeu (low-poly)** : seulement après validation. Cible : **2 000 à 3 000 triangles, un seul objet, un seul matériau** (un appel de dessin par perso), export FBX, import dans Unity.
 - Aucun nom de marque dans le jeu : le seabob n'affiche aucun logo.
 - **Git** : le repo est `WonderHunter/sae501` (privé), avec ce contenu dans `crea/`. **Interdiction de signer les commits ou les PR par Claude** : pas de `Co-Authored-By`, pas de « Generated with Claude Code ».
+  - Branches : `main` (prototype du 13/11) et `capacites-persos` (persos refaits, capacités, juice, sélection ; poussée par un collègue le 20/11, pas encore fusionnée dans `main`). Le travail se fait sur `capacites-persos`.
+  - Les builds WebGL ne vont pas dans Git (`Build/`, `Builds/`, `*.zip`, `*.tar` sont ignorés).
+- **Blender par le MCP** : l'utilisateur préfère qu'on pilote **son Blender ouvert par le MCP Blender** plutôt qu'en ligne de commande. Ouvrir un fichier (`open_mainfile`, `read_homefile`) se fait dans un appel à part, jamais au milieu d'un script.
+
+## En ligne
+
+| Quoi | Où |
+|---|---|
+| Fiche du projet sur **Sparkly** (plateforme de la SAÉ) | `sparkly.lbalocchi.fr/p/course-de-poissons-globe-droles-7gz0` (l'adresse garde l'ancien nom) |
+| Site de gestion du jeu | `gestion.sae501.lbalocchi.fr` : serveur Apache (Debian) à 45.155.170.66, pas chez IONOS. Pour l'instant une page « Bientôt ! » ; prévu pour les classements, stats et réglages de la borne |
+
+- **Sparkly** (MCP Sparkly) : l'utilisateur est chef de projet. Mis à jour le 2026-11-20 : nom, accroche, description, 5 questions de FAQ, 3 devlogs, planning (Prototypage terminé, jalon « Créa / Comm » ajouté), avancée 39 %. **Toujours montrer le contenu exact et attendre la validation avant de modifier quoi que ce soit sur Sparkly.** Ne pas toucher au lien du jeu sans demande.
+- **Le code du site de gestion** est dans `../web/` (voir `web/README.md`) : la page d'attente, le **formulaire d'avis des joueurs** `/retours/` (pour le QR code de la borne, avec la partie jouée dans l'adresse), l'API PHP `api/retours.php` (SQLite hors du dossier public, anti-spam, message Discord par webhook) et `/admin/` (stats, export CSV, mot de passe). Fait le 2026-11-26 aux couleurs du jeu (Nunito Black + DM Sans), testé en local, **pas encore déployé** : il faut PHP sur le serveur, la `config.php` (jamais dans Git) et le webhook Discord. Le **QR code** est sur l'écran des résultats du jeu (`Menus.cs` : une carte « TON AVIS ? » par joueur, à droite du classement ; lien `Menus.LienAvis` avec les paramètres courts `p`, `c`, `r`, `t`, `j`), fabriqué par `Scripts/Interface/QrCode.cs`, un générateur maison (mode octets, versions 1 à 10, correction M), vérifié en décodant ses QR codes avec OpenCV. Vérifié en Play mode le 2026-11-26 (courses en pilote automatique, en solo et à 2) : les QR codes capturés à l'écran se décodent avec la bonne partie.
+- **Équipe** : Loris (chef de projet), Julie (créa), Titouan (dev), Mathis (dev), Laetitia (créa / com), Soren (com).
 
 ## Direction artistique
 
@@ -286,7 +302,10 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
     - **clavier** : J1 ZQSD, F ou X valider, G retour ; J2 flèches, pavé 1 ou 0 valider, pavé 2 retour ;
     - **comment c'est fait** : les aperçus sont filmés dans un « studio » à 600 m au-dessus du niveau, sur la couche 30 (que les caméras de course ne voient pas), dans des textures de rendu. Le contenu, prévu pour 1920x1080, est mis à l'échelle pour tenir dans n'importe quelle fenêtre.
   - **Course** : 3 tours, 6 coureurs. Les joueurs partent à l'arrière de la grille. Les perles comptent pour le score et chargent l'ulti (8 perles = 1 ulti, 4 au maximum par course). **Il n'y a plus de turbo** (demandé le 2026-11-20) : il reste seulement **3 anneaux** qui font accélérer (2 dans la faille dont un tout en haut, 1 dans la remontée) et le cerceau du grand saut ; plus de flèches au sol. Le tremplin propulse dans le cerceau, le geyser pousse vers le haut. Le seabob est replacé automatiquement s'il se perd ou reste coincé.
-  - **Score** : points de place (1er 6 000 … 6e 1 000), plus 100 par perle, plus un bonus de temps. Il est envoyé au highscore Anatidae (`GameName = "VolcanPlouf"`).
+  - **Nom pour le highscore** (2026-11-26) : à chaque arrivée, le **meilleur des joueurs** (J1 ou J2) entre son nom avec la saisie Anatidae (3 lettres, stick + B1, J1 ou J2), même hors du top 10 et même si un nom a déjà été saisi, car ce sont des données à récupérer (`Course.EnvoyerScore`). Pendant la saisie, `Menus` masque le classement et les QR codes, met un fond indigo et un bandeau « Meilleur score : J1 (Poisson-clown), entre ton nom ! » ; tout revient après l'envoi. Au démarrage, `Course` passe le canevas `AnatidaeInterface` au-dessus de nos menus (ordre 20, il était à 0, donc caché) et lui ajoute un `CanvasScaler` 1920x1080 (le panneau du toolkit est en pixels : identique sur la borne, correct dans l'éditeur). **Toolkit modifié** : `Anatidae/Scripts/HighscoreNameInput.cs` lit aussi `P2_Horizontal` et `P2_B1`. Testé en Play mode : saisie affichée, nom envoyé (`{"name":"LRS","score":9617}`), retour aux résultats.
+  - **Score** : points de place (1er 6 000 … 6e 1 000), plus 100 par perle, plus un bonus de temps. Il est envoyé au highscore Anatidae (`GameName = "BloubBloubRacing"`, renommé le 2026-11-26 : le dossier du build sur la borne doit s'appeler `public/BloubBloubRacing/`). Le serveur de la borne garde les scores dans `public/BloubBloubRacing/data.json`, **un seul score (le meilleur) par nom**.
+  - **Chaque partie part aussi à l'API du site de gestion** (`Scripts/Course/Statistiques.cs` → `web/api/parties.php`) : dès l'arrivée (circuit, tours, joueurs, version, et les 6 coureurs : perso, J1/J2/ordinateur, place, temps, perles, score), puis le nom saisi la complète. Sur la borne, via le proxy Anatidae. Stats et export CSV dans `/admin`. Testé le 2026-11-26 contre un serveur PHP local (partie et nom bien enregistrés).
+  - **Nom du jeu** : écran titre « BLOUB BLOUB RACING » (sous-titre sans « seabob »), `productName` Unity « Bloub Bloub Racing ».
   - **Testé en Play mode** (2026-11-13) : titre, décompte, course complète en pilote automatique (environ 75 s pour 3 tours), écran des résultats et écran partagé. Seule erreur dans la console : le 404 du serveur de highscores, normal hors de la borne.
 - **À faire** : réglages de pilotage avec une vraie manette, son, choix du perso plus visuel, passe low-poly (le niveau est trop lourd pour la borne), test du build WebGL.
 - **Pièges** :
@@ -304,6 +323,27 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   - **Photo dans une texture de rendu** : son contenu n'est pas garanti dans le temps (les portraits se vidaient). On la copie tout de suite dans une `Texture2D` (`ReadPixels`), qui reste.
   - À la sortie du Play mode, le `MenuManager` du toolkit lance aussi une `EntryPointNotFoundException: BackToMenu` (`OnApplicationQuit`) : c'est normal dans l'éditeur.
   - Dans l'éditeur, au bout de 60 s sans manette, le `MenuManager` du toolkit Anatidae appelle `BackToMenu` (une fonction de la page web de la borne) à chaque image : la console se remplit de `EntryPointNotFoundException`. Ça n'existe pas sur la borne ; pour tester longtemps, désactiver le `MenuManager` le temps du Play mode.
+
+## Mettre le jeu en ligne (build WebGL)
+
+- **Sur la borne** : le build va dans `public/<NomDuJeu>/` de l'interface [anatidae-arcade](https://github.com/XariusExcl/anatidae-arcade), avec `index.html`, `thumbnail.png` (carré conseillé, 1920x1920 au maximum) et `info.json` (nom, description, créateurs, année, genre, joueurs, type de score). Le dossier doit porter **exactement** le nom du jeu dans le code (`HighscoreManager.GameName`, aujourd'hui `NomJeu = "VolcanPlouf"` dans `Course.cs`) ; si on passe à `BloubBloubRacing`, changer le code **et refaire le build**. Pour tester comme sur la borne : cloner anatidae-arcade, `npm install`, mettre le build dans `public/`, `node server.js`, puis `localhost:3000`.
+- **Pour le faire tester en ligne** (demandé le 2026-11-26) : le mettre dans un sous-dossier du site de gestion (`gestion.sae501.lbalocchi.fr/jeu/`, par exemple). C'est l'utilisateur qui se connecte au serveur et tape son mot de passe. itch.io (page restreinte avec lien secret) est l'autre option.
+- **À régler avant une version en ligne** :
+  - le `MenuManager` du toolkit renvoie vers `http://localhost:3000` (l'accueil de la borne) après 60 s sans manette ou avec le bouton blanc. En ligne, ça éjecte le testeur : ne l'activer que quand la page est servie par `localhost` ;
+  - les highscores visent aussi `localhost:3000` : en ligne, ils échouent (sans bloquer le jeu) ;
+  - la compression Brotli par défaut d'Unity demande des réglages sur le serveur, sinon la page reste bloquée au chargement : cocher **Decompression Fallback** (Player Settings > Publishing Settings) ou couper la compression ;
+  - le niveau (environ 720 000 triangles) risque de ramer sur un PC sans carte graphique.
+
+## Les visuels de promo (`promo/`)
+
+- **`couverture_1080p.png`** (2026-11-26, validée : « Elle me va ») : couverture 1920x1080. Le peloton fonce vers la caméra sous l'eau, le poisson-globe en gros plan à gauche, les 5 autres derrière ; titre en 3D « BLOUB BLOUB » (jaune, côtés orange) et « RACING » (blanc sur pastille rose) accroché à la caméra ; rayons de lumière, bancs de poissons, sillages de bulles, brume. `couverture.blend` est la scène.
+- Faite avec **`outils/couverture.py`**, piloté par le MCP Blender :
+  1. pour chaque perso, ouvrir son `.blend` (appel à part), puis `poser(nom, clip, t, dossier)` : la pose du jeu (squelette et clips de `animer.py`, ici « Rouler ») est figée dans un maillage rangé dans `<dossier>/<nom>.blend` ;
+  2. `read_homefile(use_empty=True)` (appel à part), puis `composer(dossier_poses, sortie, largeur, hauteur, echantillons)`.
+  Réglages : `POSES` (clip et instant par perso), `PLACEMENT` (x, y, z, lacet, échelle), `TITRE`. Pour caler, rendre en 960x540 à 16 échantillons.
+- Les persos y gardent les **couleurs cuites dans les sommets** (comme dans le jeu), avec un matériau vernis (`materiau_brillant`).
+- La miniature de la borne doit plutôt être **carrée** : une version carrée de la couverture reste à faire.
+- Le skill **product-shots** est installé, mais sans clé d'API pour son service d'images : l'utilisateur a choisi de faire les visuels **dans Blender** en suivant sa méthode (perso star, place pour le titre, palette). Le skill **brag** (vidéo de lancement) est installé aussi ; FFmpeg manque sur le PC (brag peut l'emprunter avec `uv run --with imageio-ffmpeg`, demander avant).
 
 ## Inspirations (`../inspirations/`)
 
@@ -330,13 +370,14 @@ Tout se génère en ligne de commande avec **Blender 5.2** (moteur EEVEE). L'ex�
 | `export_unity.py` | export vers Unity : couleurs cuites dans les sommets, un seul matériau, FBX (utilisé par `animer.py` et `niveau_lagon.py`) |
 | `animer.py` | persos animés pour le jeu : squelette, pose sur le seabob, animations Rouler / Capacite / Ulti / Touche, FBX et projectiles ; `apercus` en 3e argument pour les images |
 | `planche_animations.ps1` | planche des animations d'un perso (`persos/<perso>/animations.png`) |
+| `couverture.py` | image de couverture (`promo/`) : `poser` fige chaque perso dans sa pose de jeu, `composer` monte et rend la scène (voir « Les visuels de promo ») |
 | `planche.ps1` | planche de présentation d'un perso ou du seabob |
 | `planche_seabob.ps1` | planche des 6 prises |
 | `hud.ps1` | maquette d'écran de jeu |
 | `plan_annote.ps1` | plan annoté du circuit (étiquettes, légende et titre lus dans `plan_etiquettes.json` s'il existe dans le dossier du niveau, sinon ceux du Récif Bonbon) |
 | `profil.ps1` | profil d'altitude d'un circuit 3D |
 
-Commandes, depuis `jeux/` (PowerShell) :
+Commandes, depuis `crea/` (PowerShell) :
 
 ```powershell
 $blender = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
@@ -381,6 +422,9 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
 - **Décor posé à la main** (paillote, canard…) : il ne vérifie pas les places réservées aux caméras. Une fois, la caméra du lagon s'est retrouvée dans la paillote.
 - **Blender en français** : sur ce PC, Blender traduit le nom des nouvelles données, donc un nœud créé par script s'appelle « BSDF Guidé… » et pas « Principled BSDF ». `atelier.py` ne le retrouve plus et toutes les couleurs sortent grises. `animer.py` coupe la traduction pendant qu'il tourne (`preferences.view.use_translate_new_dataname`). Les autres scripts appellent `nouvelle_scene()` (réglages d'usine), donc ils ne sont pas touchés.
 - **Images par seconde** : les `.blend` de l'équipe sont à 24 images/s ; `animer.py` passe la scène à 30 avant de créer les animations (sinon elles durent 25 % de trop dans Unity).
+- **Versions de Blender** : les `.blend` de l'équipe viennent de Blender 5.3, le PC a la 5.2 (« File written by newer Blender binary »). Ça s'ouvre et ça marche pour la pose et la couverture.
+- **MCP Blender** : `read_factory_settings` (donc `A.nouvelle_scene()`) réinitialise aussi les préférences et peut couper l'extension MCP ; utiliser `bpy.ops.wm.read_homefile(use_empty=True)`. Chaque appel du MCP repart de zéro côté Python : refaire les `import` (`bpy` compris).
+- **Git Bash** : il réécrit les arguments qui commencent par `/` en chemins Windows (`/jeu/` devient `C:/Program Files/Git/jeu/`). Mettre `MSYS_NO_PATHCONV=1` ou passer des URL complètes.
 
 ## Où on en est / la suite
 
@@ -390,6 +434,8 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
    - valider les poignées au bout des ailerons du seabob ;
    - valider le niveau Récif Bonbon et son nom ;
    - valider le niveau Volcan Plouf et son nom.
-2. Le **prototype Unity** de Volcan Plouf tourne (voir plus haut) ; à faire tester par l'équipe.
+2. Le **prototype Unity** de Volcan Plouf tourne (voir plus haut) ; à faire tester par l'équipe. L'utilisateur a un build web et veut le **mettre en ligne pour le tester** (voir « Mettre le jeu en ligne ») : d'abord limiter le retour au menu de la borne à `localhost`, puis le déposer sur le site de gestion.
+   - Le nom du jeu dans le code (`NomJeu = "VolcanPlouf"`, highscores) n'a pas encore suivi le nouveau nom « Bloub Bloub Racing ».
+   - Rien n'est committé de la couverture (`promo/`, `outils/couverture.py`) ni de ces notes.
 3. Faire la **passe low-poly** des 6 persos et du seabob (2 000 à 3 000 triangles, un seul matériau) : ils font encore 15 000 à 18 000 triangles chacun avec leur seabob. Le plus simple est de l'ajouter dans `animer.py`, avant la pose du squelette, pour garder les animations.
 4. **À côté** : l'API PHP du TD VPS (séance 3) n'a jamais été mise sur le VPS (erreur 404 le 2026-11-06). C'est à relancer si le sujet revient. C'est l'utilisateur qui tape lui-même son mot de passe.
