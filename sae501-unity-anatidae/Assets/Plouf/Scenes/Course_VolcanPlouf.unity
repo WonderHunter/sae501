@@ -1177,7 +1177,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 9f77485c7a5f08349b77e9e733701329, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0
+      value: -0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 9f77485c7a5f08349b77e9e733701329, type: 3}
       propertyPath: m_LocalRotation.w
@@ -6657,6 +6657,8 @@ MonoBehaviour:
   animateur: {fileID: 236575528}
   materiau: {fileID: 2100000, guid: 0dcff632724aedc4abff6c2f0258952b, type: 2}
   pic: {fileID: -6579459723539349537, guid: 6e3b4a4bb90add34fad25285fdfaab9a, type: 3}
+  vitessePic: 34
+  viePic: 3.5
 --- !u!114 &1755861881
 MonoBehaviour:
   m_ObjectHideFlags: 0
