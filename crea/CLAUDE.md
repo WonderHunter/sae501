@@ -329,7 +329,8 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
 
 ## Mettre le jeu en ligne (build WebGL)
 
-- **Sur la borne** : le build va dans `public/<NomDuJeu>/` de l'interface [anatidae-arcade](https://github.com/XariusExcl/anatidae-arcade), avec `index.html`, `thumbnail.png` (carré conseillé, 1920x1920 au maximum) et `info.json` (nom, description, créateurs, année, genre, joueurs, type de score). Le dossier doit porter **exactement** le nom du jeu dans le code (`NomJeu = "BloubBloubRacing"` dans `Course.cs`), donc `public/BloubBloubRacing/`. Pour tester comme sur la borne : cloner anatidae-arcade, `npm install`, mettre le build dans `public/`, `node server.js`, puis `localhost:3000`.
+- **Sur la borne** : le build va dans `public/<NomDuJeu>/` de l'interface [anatidae-arcade](https://github.com/XariusExcl/anatidae-arcade), avec `index.html`, `thumbnail.png` (carré conseillé, 1920x1920 au maximum) et `info.json` (nom, description, créateurs, année, genre, joueurs, type de score). Le dossier doit porter **exactement** le nom du jeu dans le code (`NomJeu = "BloubBloubRacing"` dans `Course.cs`), donc `public/BloubBloubRacing/`. Pour tester comme sur la borne : cloner anatidae-arcade, `npm install`, mettre le build dans `public/`, `node server.js`, puis `localhost:3000`. Fait le 2026-11-27 (copie dans `D:\Cours\MMI\S5\anatidae-arcade\public\BloubBloubRacing\`) : la fiche s'affiche (miniature, description, créateurs avec accents), le jeu se lance, les highscores répondent, sans erreur dans la console.
+- **Ce que la borne exige, déjà en place** : retour au menu par le bouton blanc maintenu 1,5 s (axe `Coin` = bouton 8 de la manette 1) et au bout de 60 s sans toucher à rien, par le `MenuManager` du préfab `AnatidaeInterface`, présent dans la scène de course. `thumbnail.png` et `info.json` sont posés à côté du build (`builds\BloubBloubRacing\`), avec une copie dans `promo/`. En option : `attract.mp4` (20 s au plus, joué sans son).
 - **La version en ligne** : `gestion.sae501.lbalocchi.fr/jeu/`, mise à jour le 2026-11-27 (build de la version 0.4.2 avec le nom, les QR codes, la saisie du nom et l'envoi des parties). Le dernier build est aussi sur le disque dans `D:\Cours\MMI\S5\SAE501\builds\BloubBloubRacing\` (hors Git) : c'est lui qu'il faut copier sur la borne.
 - **Comment on le fait** (2026-11-27) :
   - Build depuis l'éditeur ouvert : `unity command build run --output-path "D:/Cours/MMI/S5/SAE501/builds/BloubBloubRacing" --confirm true`, puis attendre `unity command build status` jusqu'à `completed`. Le nom du dossier donne le nom des fichiers (`Build/BloubBloubRacing.*`).
@@ -348,7 +349,8 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   2. `read_homefile(use_empty=True)` (appel à part), puis `composer(dossier_poses, sortie, largeur, hauteur, echantillons)`.
   Réglages : `POSES` (clip et instant par perso), `PLACEMENT` (x, y, z, lacet, échelle), `TITRE`. Pour caler, rendre en 960x540 à 16 échantillons.
 - Les persos y gardent les **couleurs cuites dans les sommets** (comme dans le jeu), avec un matériau vernis (`materiau_brillant`).
-- La miniature de la borne doit plutôt être **carrée** : une version carrée de la couverture reste à faire.
+- **`couverture_carree.png`** (2026-11-27) : la même scène en 1920x1920 (`couverture_carree.blend` : focale 36, décalage vertical 0,06, titre agrandi de 25 % et remonté). **`miniature_borne.png`** = cette image avec le bandeau rouge « EN DÉVELOPPEMENT » en coin haut gauche (`outils/bandeau.ps1`), demandé par l'utilisateur ; c'est le `thumbnail.png` de la borne.
+- **`info.json`** : la fiche du jeu pour la borne (copie de celle posée à côté du build). Créateurs : Mathis LEMARIÉ, Titouan GANGLOFF, Loris BALOCCHI ; score de type `score`, trié en `desc` (plus de points = mieux).
 - Le skill **product-shots** est installé, mais sans clé d'API pour son service d'images : l'utilisateur a choisi de faire les visuels **dans Blender** en suivant sa méthode (perso star, place pour le titre, palette). Le skill **brag** (vidéo de lancement) est installé aussi ; FFmpeg manque sur le PC (brag peut l'emprunter avec `uv run --with imageio-ffmpeg`, demander avant).
 
 ## Inspirations (`../inspirations/`)
@@ -377,6 +379,7 @@ Tout se génère en ligne de commande avec **Blender 5.2** (moteur EEVEE). L'ex�
 | `animer.py` | persos animés pour le jeu : squelette, pose sur le seabob, animations Rouler / Capacite / Ulti / Touche, FBX et projectiles ; `apercus` en 3e argument pour les images |
 | `planche_animations.ps1` | planche des animations d'un perso (`persos/<perso>/animations.png`) |
 | `couverture.py` | image de couverture (`promo/`) : `poser` fige chaque perso dans sa pose de jeu, `composer` monte et rend la scène (voir « Les visuels de promo ») |
+| `bandeau.ps1` | bandeau en diagonale dans le coin haut gauche d'une image (par défaut « EN DÉVELOPPEMENT » en rouge) |
 | `planche.ps1` | planche de présentation d'un perso ou du seabob |
 | `planche_seabob.ps1` | planche des 6 prises |
 | `hud.ps1` | maquette d'écran de jeu |
@@ -443,7 +446,7 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
 2. Le **prototype Unity** de Volcan Plouf tourne et il est **en ligne** sur `gestion.sae501.lbalocchi.fr/jeu/` (voir « Mettre le jeu en ligne ») ; à faire tester par l'équipe. Il reste à :
    - jouer une course entière sur la version en ligne : à l'arrivée, les QR codes doivent s'afficher et la partie doit apparaître dans `/admin/` ;
    - envoyer un vrai avis depuis un téléphone (il doit arriver sur Discord) et se connecter à `/admin/` ;
-   - copier `D:\Cours\MMI\S5\SAE501\builds\BloubBloubRacing\` sur la borne, dans `public/BloubBloubRacing/` (avec `thumbnail.png` et `info.json`) ;
+   - copier `D:\Cours\MMI\S5\SAE501\builds\BloubBloubRacing\` sur la borne, dans `public/BloubBloubRacing/` (`thumbnail.png` et `info.json` y sont déjà, testé dans l'interface de la borne en local), puis vérifier que ça ne rame pas trop ;
    - sur le serveur, supprimer quand tout marche les sauvegardes `~/config.php.avant-*` ; `index.html.old`, à la racine du site, est public.
 3. Faire la **passe low-poly** des 6 persos et du seabob (2 000 à 3 000 triangles, un seul matériau) : ils font encore 15 000 à 18 000 triangles chacun avec leur seabob. Le plus simple est de l'ajouter dans `animer.py`, avant la pose du squelette, pour garder les animations.
 4. **À côté** : l'API PHP du TD VPS (séance 3) n'a jamais été mise sur le VPS (erreur 404 le 2026-11-06). C'est à relancer si le sujet revient. C'est l'utilisateur qui tape lui-même son mot de passe.
