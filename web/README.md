@@ -95,6 +95,8 @@ Toute autre valeur est ignorée (dans la page et dans l'API).
 - `api/config.php` en `640`, groupe `www-data` : lisible par PHP, pas par les autres comptes du serveur.
 - `.user.ini` (dans ce dossier, à déployer avec le reste) coupe l'affichage des erreurs PHP au public. PHP-FPM le relit au bout de 5 minutes au plus.
 - Journal d'erreurs : `/var/log/apache2/gestion-sae501_error.log`.
+- `config.php` remplie le 2026-11-27 (webhook, empreinte admin, sel généré sur le serveur). Les webhooks copiés depuis Discord PTB ou Canary (`ptb.discord.com`, `canary.discord.com`) sont acceptés.
+- Le jeu en WebGL est dans `/jeu/` (voir « Mettre le jeu en ligne » dans `crea/CLAUDE.md`).
 
 ## Tester en local
 
