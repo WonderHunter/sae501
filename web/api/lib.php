@@ -115,7 +115,8 @@ function choix(?string $v, array $permis): ?string
 function prevenir_discord(array $r, int $id): void
 {
     $url = config()['webhook_discord'] ?? '';
-    if ($url === '' || !str_starts_with($url, 'https://discord.com/api/webhooks/')) {
+    // discord.com, ou les liens copiés depuis Discord PTB / Canary (ptb.discord.com, canary.discord.com)
+    if (!preg_match('#^https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+$#', $url)) {
         return;
     }
     $couleurs = [1 => 0xC5FAFE, 2 => 0x0FCFFE, 3 => 0xFF9400, 4 => 0xFF6F91, 5 => 0xFFE500];
