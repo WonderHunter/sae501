@@ -47,6 +47,7 @@ class Seabob:
         self.position = Vector(position)
         self.coque, self.lisere = coque, lisere
         self.prises = {}
+        self.os = {}   # pièces mobiles -> (tête, queue) de leur os, pour animer.py
         self.arriere = self.position
 
     def poignee(self, cote):
@@ -94,6 +95,7 @@ class Seabob:
             prise = centre + Vector((0, 0, 0.19 * 1.3))
             A.cylindre("Poignee", m_sombre, prise, 0.065, 0.15, direction=(1, 0, 0), sommets=16)
             self.prises[cote] = prise
+            self.os[f"Aileron_{'D' if cote > 0 else 'G'}"] = (racine, bout)
 
         # petite poignée sur le nez
         haut_nez = A.sur(coque, (0, -1, 0.3), 0.03)
@@ -106,10 +108,14 @@ class Seabob:
         self.arriere = A.sur(coque, (0, 1, 0))
         A.tore("Tuyere", m_sombre, self.arriere + Vector((0, -0.02, 0)), 0.17, 0.06, direction=(0, 1, 0), segments=(24, 8))
         A.disque("Jet", m_jet, self.arriere + Vector((0, 0.01, 0)), 0.15, (0, 1, 0), sommets=24)
+        self.os["Jet"] = (self.arriere, self.arriere + Vector((0, 0.35, 0)))
         for cote in (-1, 1):
-            A.fuseau("Stabilisateur", m_lisere, p + Vector((0.3 * cote, 0.95, -0.02)), p + Vector((0.85 * cote, 1.35, -0.2)),
-                     0.17, 0.05, plat=(0, 0, 1))
-        A.fuseau("Derive", m_uni, p + Vector((0, 0.95, 0.22)), p + Vector((0, 1.32, 0.55)), 0.17, 0.05, plat=(1, 0, 0))
+            a, b = p + Vector((0.3 * cote, 0.95, -0.02)), p + Vector((0.85 * cote, 1.35, -0.2))
+            A.fuseau("Stabilisateur", m_lisere, a, b, 0.17, 0.05, plat=(0, 0, 1))
+            self.os[f"Stabilisateur_{'D' if cote > 0 else 'G'}"] = (a, b)
+        a, b = p + Vector((0, 0.95, 0.22)), p + Vector((0, 1.32, 0.55))
+        A.fuseau("Derive", m_uni, a, b, 0.17, 0.05, plat=(1, 0, 0))
+        self.os["Derive"] = (a, b)
 
         if sillage:
             self.sillage()

@@ -227,7 +227,8 @@ namespace Plouf
             Ajouter("Nez", 60f, 4.5f, 0.6f, false, false, "Nez");
             Ajouter("Yeux", 85f, 5f, 0.5f, false, false, "Yeux");
             Ajouter("Levres", 120f, 6f, 0.5f, false, false, "Levres");
-            Ajouter("Couvercle", 160f, 8f, 1f, false, false, "Couvercle");
+            // pas de ressort sur le couvercle de l'huître : le ressort freine la vitesse absolue, donc en course la coque
+            // traînait d'1 à 2 m derrière et fouettait dans les virages. Elle suit l'animation de Blender (et l'écrasement du corps).
             foreach (var s in new[] { "G", "D" })
                 Ajouter("Nageoire" + s, 170f, 9f, 0.3f, false, true, "Nageoire_" + s, "Nageoire_" + s + "_bout");
             for (int i = 0; i < 8; i++)
