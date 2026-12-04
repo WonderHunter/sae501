@@ -60,7 +60,7 @@ Refait le 2026-12-04 en style petit SaaS : fond neutre, police Plus Jakarta Sans
 
 - **Vue d'ensemble** : 6 chiffres clés (parties, à deux, meilleur score moyen, avis, note moyenne, rejoueraient), persos les plus joués, état des réglages (ceux qui s'écartent du défaut), 3 derniers avis.
 - **Parties** : chiffres, tableau des persos en course, meilleurs scores (noms saisis), 30 dernières parties (persos des joueurs et leur place, nom, score, version des réglages), export CSV.
-- **Avis** : chiffres, persos préférés, les 200 derniers avis, export CSV.
+- **Avis** : chiffres, persos préférés, les 200 derniers avis, export CSV. Chaque avis a une **corbeille** (aussi dans la vue d'ensemble) qui le supprime **définitivement** de la base, après confirmation (ajouté le 2026-12-04, pour les avis insultants ou de test). Le message déjà envoyé sur Discord, lui, reste : le supprimer à la main dans le salon.
 - **Réglages du jeu** : un réglage par ligne (le libellé et ses limites à gauche, le champ à droite), « modifié » quand il s'écarte du défaut, interrupteur pour le QR code, barre « Enregistrer » collée en bas.
 - Sur mobile (moins de 820 px), la barre latérale passe en haut et les onglets défilent.
 

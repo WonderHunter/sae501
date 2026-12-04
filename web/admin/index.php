@@ -38,6 +38,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         header('Location: ./', true, 303);
         exit;
     }
+    // suppression définitive d'un avis (bouton corbeille de chaque avis, après confirmation dans le navigateur)
+    if (!empty($_SESSION['admin']) && isset($_POST['supprimer_avis'])) {
+        $id = filter_var($_POST['supprimer_avis'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $pdo = base();
+        $avis_suppr = $id ? $pdo->prepare('SELECT cree_le, note, pseudo FROM retours WHERE id = ?') : null;
+        if ($avis_suppr) { $avis_suppr->execute([$id]); $avis_suppr = $avis_suppr->fetch(); }
+        if ($avis_suppr) {
+            $pdo->prepare('DELETE FROM retours WHERE id = ?')->execute([$id]);
+            $_SESSION['message_avis'] = 'Avis du ' . date('d/m/Y H:i', strtotime($avis_suppr['cree_le'])) . ' ('
+                . ($avis_suppr['pseudo'] ?: 'anonyme') . ', ' . (int) $avis_suppr['note'] . '/5) supprimé définitivement.';
+        } else {
+            $_SESSION['message_avis'] = 'Cet avis n\'existe plus (déjà supprimé ?).';
+        }
+        $retour = in_array($_POST['retour'] ?? '', ['apercu', 'avis'], true) ? $_POST['retour'] : 'avis';
+        header('Location: ./?vue=' . $retour, true, 303);
+        exit;
+    }
     // réglages du jeu : nouvelle version (le jeu la lit à son prochain démarrage)
     if (!empty($_SESSION['admin']) && (isset($_POST['reglages']) || isset($_POST['reglages_defaut']))) {
         $defaut = isset($_POST['reglages_defaut']);
@@ -96,7 +113,7 @@ if ($connecte && ($_GET['export'] ?? '') === 'parties') {
 
 // données (seulement ce dont la vue a besoin)
 $stats = $avis = $par_perso = $parties = $persos_course = $meilleurs = $dernieres = $reglages = [];
-$message_reglages = null;
+$message_reglages = $message_avis = null;
 if ($connecte) {
     $pdo = base();
     if ($vue === 'apercu' || $vue === 'parties') {
@@ -129,6 +146,10 @@ if ($connecte) {
     }
     $message_reglages = $_SESSION['message_reglages'] ?? null;
     unset($_SESSION['message_reglages']);
+    if ($vue === 'apercu' || $vue === 'avis') {
+        $message_avis = $_SESSION['message_avis'] ?? null;
+        unset($_SESSION['message_avis']);
+    }
 }
 
 /** Valeur d'un réglage pour un champ de formulaire (les champs number veulent un point décimal). */
@@ -168,6 +189,7 @@ function icone(string $nom): string
         'attention' => '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
         'annuler' => '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
         'fleche' => '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+        'corbeille' => '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
     ];
     return '<svg class="icone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" '
         . 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . ($traces[$nom] ?? '') . '</svg>';
@@ -184,9 +206,16 @@ function avatar(?string $code, int $taille = 28): string
         ? '<img class="avatar" src="../assets/persos/' . h($code) . '.webp" alt="" width="' . $taille . '" height="' . $taille . '" loading="lazy">'
         : '';
 }
-/** Carte d'un avis (vue d'ensemble et vue Avis). */
-function carte_avis(array $a): string
+/** Carte d'un avis (vue d'ensemble et vue Avis), avec son bouton de suppression (formulaire POST, jeton anti-CSRF). */
+function carte_avis(array $a, string $jeton, string $retour): string
 {
+    $qui = $a['pseudo'] ? $a['pseudo'] : 'Anonyme';
+    $resume = $qui . ', ' . (int) $a['note'] . '/5, ' . date_courte($a['cree_le']);
+    $supprimer = '<form method="post" class="avis-suppr" data-confirmer="' . h('Supprimer définitivement l\'avis de ' . $resume
+            . ' ? Il disparaît de la base et des exports, sans retour possible.') . '">'
+        . '<input type="hidden" name="jeton" value="' . h($jeton) . '"><input type="hidden" name="retour" value="' . h($retour) . '">'
+        . '<button class="btn-icone btn-danger" type="submit" name="supprimer_avis" value="' . (int) $a['id'] . '" '
+        . 'title="Supprimer cet avis" aria-label="' . h('Supprimer l\'avis de ' . $resume) . '">' . icone('corbeille') . '</button></form>';
     $n = (int) $a['note'];
     $meta = array_filter([
         $a['perso_prefere'] ? 'Préféré : ' . nom_perso($a['perso_prefere']) : null,
@@ -198,7 +227,7 @@ function carte_avis(array $a): string
     $html = '<article class="avis"><header class="avis-tete">'
         . '<span class="note note-' . $n . '">' . $n . '/5 · ' . h(NOTES[$n] ?? '') . '</span>'
         . '<span class="avis-qui">' . ($a['pseudo'] ? h($a['pseudo']) : 'Anonyme') . '</span>'
-        . '<time class="avis-date" datetime="' . h($a['cree_le']) . '">' . h(date_courte($a['cree_le'])) . '</time></header>';
+        . '<time class="avis-date" datetime="' . h($a['cree_le']) . '">' . h(date_courte($a['cree_le'])) . '</time>' . $supprimer . '</header>';
     if ($a['rire']) $html .= '<p><span class="avis-etiquette">A ri</span>' . nl2br(h($a['rire'])) . '</p>';
     if ($a['enerve']) $html .= '<p><span class="avis-etiquette">Énervé par</span>' . nl2br(h($a['enerve'])) . '</p>';
     if (!$a['rire'] && !$a['enerve']) $html .= '<p class="discret">Pas de commentaire.</p>';
@@ -269,6 +298,10 @@ function carte_avis(array $a): string
       </div>
     </header>
 
+    <?php if ($message_avis): ?>
+      <div class="alerte alerte-ok" role="status"><?= icone('ok') ?><div><strong><?= h($message_avis) ?></strong></div></div>
+    <?php endif; ?>
+
     <section class="kpis" aria-label="Chiffres clés">
       <div class="kpi"><span class="kpi-nom">Parties jouées</span><strong><?= nombre($parties['total']) ?></strong><span class="kpi-detail">dernière : <?= h(date_courte($parties['derniere'])) ?></span></div>
       <div class="kpi"><span class="kpi-nom">À deux joueurs</span><strong><?= pourcent($parties['duo'], $parties['total']) ?></strong><span class="kpi-detail"><?= nombre($parties['duo']) ?> partie<?= $parties['duo'] > 1 ? 's' : '' ?></span></div>
@@ -320,7 +353,7 @@ function carte_avis(array $a): string
     <section class="carte">
       <header class="carte-tete"><h2>Derniers avis</h2><a class="lien-fleche" href="?vue=avis">Tous les avis <?= icone('fleche') ?></a></header>
       <?php if ($avis): ?>
-        <div class="liste-avis"><?php foreach ($avis as $a) echo carte_avis($a); ?></div>
+        <div class="liste-avis"><?php foreach ($avis as $a) echo carte_avis($a, $jeton, 'apercu'); ?></div>
       <?php else: ?>
         <p class="vide">Aucun avis pour l'instant. Le QR code de la borne attend ses premiers joueurs.</p>
       <?php endif; ?>
@@ -421,6 +454,10 @@ function carte_avis(array $a): string
       <a class="btn btn-secondaire" href="?export=csv"><?= icone('telecharger') ?>Exporter en CSV</a>
     </header>
 
+    <?php if ($message_avis): ?>
+      <div class="alerte alerte-ok" role="status"><?= icone('ok') ?><div><strong><?= h($message_avis) ?></strong></div></div>
+    <?php endif; ?>
+
     <section class="kpis kpis-3" aria-label="Avis en chiffres">
       <div class="kpi"><span class="kpi-nom">Avis</span><strong><?= nombre($stats['total']) ?></strong></div>
       <div class="kpi"><span class="kpi-nom">Note moyenne</span><strong><?= $stats['moyenne'] !== null ? nombre($stats['moyenne'], 1) . '<small>/5</small>' : '–' ?></strong></div>
@@ -449,7 +486,7 @@ function carte_avis(array $a): string
       <section class="carte">
         <header class="carte-tete"><h2>Tous les avis</h2><span class="discret"><?= count($avis) >= 200 ? '200 derniers' : nombre(count($avis)) ?></span></header>
         <?php if ($avis): ?>
-          <div class="liste-avis"><?php foreach ($avis as $a) echo carte_avis($a); ?></div>
+          <div class="liste-avis"><?php foreach ($avis as $a) echo carte_avis($a, $jeton, 'avis'); ?></div>
         <?php else: ?>
           <p class="vide">Aucun avis pour l'instant. Le QR code de la borne attend ses premiers joueurs.</p>
         <?php endif; ?>
@@ -523,6 +560,10 @@ function carte_avis(array $a): string
   </main>
 </div>
 <script>
+  // suppression d'un avis : on demande confirmation (le texte vient de data-confirmer, échappé côté PHP)
+  document.querySelectorAll('form[data-confirmer]').forEach(f => f.addEventListener('submit', e => {
+    if (!confirm(f.dataset.confirmer)) e.preventDefault();
+  }));
   // sur mobile, les onglets défilent : on fait apparaître celui de la page
   document.querySelector('.nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 </script>
