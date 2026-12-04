@@ -211,8 +211,10 @@ function carte_avis(array $a, string $jeton, string $retour): string
 {
     $qui = $a['pseudo'] ? $a['pseudo'] : 'Anonyme';
     $resume = $qui . ', ' . (int) $a['note'] . '/5, ' . date_courte($a['cree_le']);
-    $supprimer = '<form method="post" class="avis-suppr" data-confirmer="' . h('Supprimer définitivement l\'avis de ' . $resume
-            . ' ? Il disparaît de la base et des exports, sans retour possible.') . '">'
+    $supprimer = '<form method="post" class="avis-suppr" data-confirmer-titre="Supprimer cet avis ?" data-confirmer-bouton="Supprimer l&#39;avis"'
+        . ' data-confirmer-ton="danger" data-confirmer-icone="corbeille" data-confirmer-apercu'
+        . ' data-confirmer="Il disparaît de la base, des chiffres et des exports. Impossible de revenir en arrière.'
+        . ' Le message sur Discord, lui, reste : à effacer à la main.">'
         . '<input type="hidden" name="jeton" value="' . h($jeton) . '"><input type="hidden" name="retour" value="' . h($retour) . '">'
         . '<button class="btn-icone btn-danger" type="submit" name="supprimer_avis" value="' . (int) $a['id'] . '" '
         . 'title="Supprimer cet avis" aria-label="' . h('Supprimer l\'avis de ' . $resume) . '">' . icone('corbeille') . '</button></form>';
@@ -506,8 +508,7 @@ function carte_avis(array $a, string $jeton, string $retour): string
             Le jeu les lit à chaque démarrage et les applique entre deux courses.
           </p>
         </div>
-        <button class="btn btn-secondaire" type="submit" name="reglages_defaut" value="1" form="form-defaut"
-                onclick="return confirm('Remettre toutes les valeurs par défaut ?')"><?= icone('annuler') ?>Valeurs par défaut</button>
+        <button class="btn btn-secondaire" type="submit" name="reglages_defaut" value="1" form="form-defaut"><?= icone('annuler') ?>Valeurs par défaut</button>
       </header>
 
       <?php if ($message_reglages): ?>
@@ -555,15 +556,55 @@ function carte_avis(array $a, string $jeton, string $retour): string
       </div>
     </form>
     <!-- « Valeurs par défaut » envoie ce formulaire à part : dans le grand, Entrée dans un champ le déclencherait (premier bouton) au lieu d'« Enregistrer » -->
-    <form method="post" id="form-defaut" hidden><input type="hidden" name="jeton" value="<?= h($jeton) ?>"></form>
+    <form method="post" id="form-defaut" hidden data-confirmer-titre="Remettre les valeurs par défaut ?" data-confirmer-bouton="Remettre par défaut"
+          data-confirmer-ton="accent" data-confirmer-icone="annuler"
+          data-confirmer="Tous les réglages reprennent les valeurs du build, au prochain démarrage du jeu. Les réglages actuels restent dans l'historique."><input type="hidden" name="jeton" value="<?= h($jeton) ?>"></form>
 <?php endif; ?>
   </main>
 </div>
+<dialog class="modale" id="modale-confirmer" aria-labelledby="modale-titre" aria-describedby="modale-texte">
+  <form method="dialog" class="modale-corps">
+    <span class="modale-icone" data-icone="corbeille"><?= icone('corbeille') ?></span>
+    <span class="modale-icone" data-icone="annuler" hidden><?= icone('annuler') ?></span>
+    <div class="modale-contenu">
+      <h2 id="modale-titre"></h2>
+      <div class="modale-apercu" hidden></div>
+      <p id="modale-texte" class="modale-texte"></p>
+    </div>
+    <div class="modale-actions">
+      <button class="btn btn-secondaire" value="non" autofocus>Annuler</button>
+      <button class="btn btn-danger-plein" value="oui"></button>
+    </div>
+  </form>
+</dialog>
 <script>
-  // suppression d'un avis : on demande confirmation (le texte vient de data-confirmer, échappé côté PHP)
+  // Confirmation des actions sans retour (supprimer un avis, valeurs par défaut) dans une fenêtre au style du site.
+  // Les textes viennent des attributs data-confirmer-* du formulaire. Sans <dialog> : confirm() du navigateur.
+  const modale = document.getElementById('modale-confirmer');
+  let enAttente = null;
   document.querySelectorAll('form[data-confirmer]').forEach(f => f.addEventListener('submit', e => {
-    if (!confirm(f.dataset.confirmer)) e.preventDefault();
+    if (f.dataset.confirme) return;
+    e.preventDefault();
+    const d = f.dataset, envoyer = () => { f.dataset.confirme = '1'; f.requestSubmit(e.submitter); };
+    if (typeof modale.showModal !== 'function') { if (confirm(d.confirmerTitre + '\n\n' + d.confirmer)) envoyer(); return; }
+    modale.dataset.ton = d.confirmerTon || 'danger';
+    modale.querySelector('#modale-titre').textContent = d.confirmerTitre;
+    modale.querySelector('#modale-texte').textContent = d.confirmer;
+    const ok = modale.querySelector('[value=oui]');
+    ok.textContent = d.confirmerBouton;
+    ok.className = 'btn ' + (modale.dataset.ton === 'danger' ? 'btn-danger-plein' : 'btn-primaire');
+    modale.querySelectorAll('[data-icone]').forEach(i => i.hidden = i.dataset.icone !== d.confirmerIcone);
+    // aperçu : une copie de l'avis concerné, sans son bouton
+    const apercu = modale.querySelector('.modale-apercu'), carte = 'confirmerApercu' in d && f.closest('.avis');
+    apercu.replaceChildren();
+    if (carte) { const c = carte.cloneNode(true); c.querySelector('.avis-suppr')?.remove(); apercu.append(c); }
+    apercu.hidden = !carte;
+    enAttente = envoyer;
+    modale.returnValue = '';
+    modale.showModal();
   }));
+  modale.addEventListener('close', () => { if (modale.returnValue === 'oui' && enAttente) enAttente(); enAttente = null; });
+  modale.addEventListener('click', e => { if (e.target === modale) modale.close('non'); });  // clic à côté = annuler
   // sur mobile, les onglets défilent : on fait apparaître celui de la page
   document.querySelector('.nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 </script>

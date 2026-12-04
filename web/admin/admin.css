@@ -293,3 +293,48 @@ input[aria-invalid="true"], input[type="number"]:invalid { border-color: var(--d
 .btn-icone:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn-danger:hover, .btn-danger:focus-visible { background: var(--danger-doux); color: var(--danger); border-color: #f3c3cd; }
 @media (pointer: coarse) { .btn-icone { width: 44px; height: 44px; margin: -6px -8px -6px 0; } }
+.avis .btn-icone { opacity: 0.6; }
+.avis:hover .btn-icone, .avis:focus-within .btn-icone { opacity: 1; }
+@media (pointer: coarse) { .avis .btn-icone { opacity: 1; } }
+.btn-danger-plein { background: var(--danger); color: #fff; box-shadow: var(--ombre-1); }
+.btn-danger-plein:hover { background: #a01b37; }
+.btn-danger-plein:focus-visible { outline-color: var(--danger); }
+
+/* fenêtre de confirmation (supprimer un avis, valeurs par défaut) */
+.modale {
+  width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: var(--r-lg);
+  background: var(--surface); color: var(--texte); overflow: auto;
+  box-shadow: 0 0 0 1px rgba(22, 20, 43, 0.06), 0 24px 64px -16px rgba(22, 20, 43, 0.35);
+}
+.modale::backdrop { background: rgba(22, 20, 43, 0.45); backdrop-filter: blur(3px); }
+.modale[open] { animation: modale-entree 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.modale[open]::backdrop { animation: modale-fondu 200ms ease; }
+@keyframes modale-entree { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+@keyframes modale-fondu { from { opacity: 0; } }
+.modale-corps { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 24px 24px 0; }
+.modale-icone {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  background: var(--danger-doux); color: var(--danger); box-shadow: 0 0 0 6px #fff6f8;
+}
+.modale-icone[hidden] { display: none; }
+.modale[data-ton="accent"] .modale-icone { background: var(--accent-doux); color: var(--accent); box-shadow: 0 0 0 6px #faf7ff; }
+.modale-icone .icone { width: 20px; height: 20px; }
+.modale-contenu { display: grid; gap: 10px; padding-top: 2px; }
+.modale h2 { font-size: 1.0625rem; font-weight: 700; line-height: 1.4; }
+.modale-texte { margin: 0; font-size: 0.875rem; color: var(--texte-2); }
+.modale-apercu {
+  max-height: 200px; overflow: auto; padding: 12px 14px; border: 1px solid var(--bord); border-radius: var(--r-md);
+  background: var(--surface-douce);
+}
+.modale-apercu .avis { padding: 0; border: 0; }
+.modale-apercu .avis p { font-size: 0.875rem; }
+.modale-actions {
+  grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin: 8px -24px 0; padding: 16px 24px;
+  background: var(--surface-douce); border-top: 1px solid var(--bord);
+}
+@media (max-width: 480px) {
+  .modale-corps { grid-template-columns: minmax(0, 1fr); padding: 20px 20px 0; }
+  .modale-actions { flex-direction: column-reverse; margin: 8px -20px 0; padding: 16px 20px; }
+  .modale-actions .btn { width: 100%; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .modale[open], .modale[open]::backdrop { animation: none; } }
