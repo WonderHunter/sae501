@@ -1,8 +1,8 @@
 # Persos de la page « Personnages 3D » (three.js) -> FBX du jeu, avec LEURS animations.
 #   blender -b -P outils/page3d.py -- <perso> <dossier Modeles du projet Unity> [chemin du .glb]
 #
-# Le .glb vient du bouton « Télécharger GLB » de la page (choisir le perso, puis le bouton) ; par défaut le script
-# le cherche dans crea/persos/<perso>/ (<perso>.glb, ou le nom donné par la page, par ex. poisson_globe.glb).
+# Le .glb vient du bouton « Télécharger GLB » de la page (choisir le perso, puis le bouton) : la page l'enregistre dans
+# un .zip (par ex. poisson_globe.zip). Par défaut le script cherche le .glb ou le .zip dans crea/persos/<perso>/.
 #
 # Ce que fait le script :
 #   1. importe le .glb : les pièces du perso, leurs pivots (groupes three.js) et les 4 animations de la page ;
@@ -81,12 +81,28 @@ def poses_repos(chemin):
     return res
 
 
+def depuis_zip(chemin):
+    """La page enregistre le .glb dans un .zip (c'est le seul format qu'elle peut proposer) : on le sort à côté."""
+    import zipfile
+    with zipfile.ZipFile(chemin) as z:
+        nom_glb = next((n for n in z.namelist() if n.lower().endswith(".glb")), None)
+        if nom_glb is None:
+            raise SystemExit(f"Pas de .glb dans {chemin}")
+        sortie = os.path.join(os.path.dirname(chemin), os.path.basename(nom_glb))
+        with z.open(nom_glb) as src, open(sortie, "wb") as dst:
+            dst.write(src.read())
+    return sortie
+
+
 def trouver_glb(nom, cfg):
     dossier = os.path.join(CREA, "persos", nom)
     for f in (f"{nom}.glb", f"{cfg['racine']}.glb", f"{nom}_page3d.glb"):
         if os.path.exists(os.path.join(dossier, f)):
             return os.path.join(dossier, f)
-    raise SystemExit(f"Pas de .glb pour {nom} dans {dossier} : le télécharger depuis la page Personnages 3D")
+    for f in (f"{cfg['racine']}.zip", f"{nom}.zip"):
+        if os.path.exists(os.path.join(dossier, f)):
+            return depuis_zip(os.path.join(dossier, f))
+    raise SystemExit(f"Pas de .glb (ni de .zip) pour {nom} dans {dossier} : le télécharger depuis la page Personnages 3D")
 
 
 # ---------------------------------------------------------------------------
@@ -491,6 +507,8 @@ if __name__ == "__main__":
     if nom not in CONFIG:
         raise SystemExit(f"{nom} : pas encore réglé dans page3d.py (persos prêts : {', '.join(CONFIG)})")
     glb = os.path.abspath(args[2]) if len(args) > 2 else trouver_glb(nom, CONFIG[nom])
+    if glb.lower().endswith(".zip"):
+        glb = depuis_zip(glb)
     vue = bpy.context.preferences.view
     traduire = vue.use_translate_new_dataname
     vue.use_translate_new_dataname = False
