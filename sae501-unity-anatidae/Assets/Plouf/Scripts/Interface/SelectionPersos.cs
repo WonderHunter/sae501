@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -28,6 +29,8 @@ namespace Plouf
         RenderTexture[] portraits;
         RawImage[] imagesPortraits;
         readonly Joueur[] joueurs = { new Joueur(), new Joueur() };
+        // place prise par chaque perso (centre dans le repère du support, rayon), mesurée une fois sur ses animations
+        readonly Dictionary<(int, bool), (Vector3 centre, float rayon)> encombrements = new Dictionary<(int, bool), (Vector3, float)>();
         float ouvertA, toutPretA = -1f;
 
         class Carte
@@ -233,8 +236,11 @@ namespace Plouf
             return cam;
         }
 
-        /// <summary>Copie du modèle animé d'un coureur (avec son Animator), posée sur un plateau du studio.</summary>
-        Transform Poser(int i, Transform plateau, out Animator animateur)
+        /// <summary>Copie du modèle animé d'un coureur (avec son Animator), posée sur un plateau du studio, et la caméra
+        /// reculée pour qu'il tienne en entier : sur Rouler pour les portraits, sur toutes ses animations pour l'aperçu
+        /// (il y fait sa capacité et son ulti). Les persos n'ont pas tous la même taille : les tentacules de la pieuvre,
+        /// la pince levée du crabe… sortaient du cadre à distance fixe.</summary>
+        Transform Poser(int i, Transform plateau, out Animator animateur, Camera camera, bool toutesAnimations, float marge)
         {
             var source = course.coureurs[i].GetComponent<Capacite>().animateur;
             var support = new GameObject("Support").transform;
@@ -246,10 +252,60 @@ namespace Plouf
             foreach (var s in copie.GetComponentsInChildren<SkinnedMeshRenderer>()) s.updateWhenOffscreen = true;
             animateur = copie.GetComponent<Animator>();
             animateur.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            var place = Encombrement(i, support, animateur, toutesAnimations);
+            Viser(camera, plateau, place.centre, place.rayon * marge);
             animateur.Rebind();
             animateur.Play("Rouler", 0, Random.value);
             animateur.Update(0f);
             return support;
+        }
+
+        (Vector3 centre, float rayon) Encombrement(int i, Transform support, Animator animateur, bool toutesAnimations)
+        {
+            if (encombrements.TryGetValue((i, toutesAnimations), out var deja)) return deja;
+            var peaux = support.GetComponentsInChildren<SkinnedMeshRenderer>();
+            var points = new List<Vector3>();
+            var cuit = new Mesh();
+            void Relever()
+            {
+                foreach (var peau in peaux)
+                {
+                    peau.BakeMesh(cuit, true);
+                    var t = peau.transform;
+                    var v = cuit.vertices;
+                    for (int k = 0; k < v.Length; k += 5)
+                        points.Add(support.InverseTransformPoint(t.position + t.rotation * v[k]));
+                }
+            }
+            var clips = animateur.runtimeAnimatorController != null ? animateur.runtimeAnimatorController.animationClips : new AnimationClip[0];
+            foreach (var clip in clips)
+            {
+                if (clip.name == "Touche" || (!toutesAnimations && clip.name != "Rouler")) continue;
+                for (int k = 0; k <= 6; k++)
+                {
+                    clip.SampleAnimation(animateur.gameObject, clip.length * k / 6f);
+                    Relever();
+                }
+            }
+            if (points.Count == 0) Relever();
+            Destroy(cuit);
+            var boite = new Bounds(points[0], Vector3.zero);
+            foreach (var q in points) boite.Encapsulate(q);
+            float rayon = 0f;
+            foreach (var q in points) rayon = Mathf.Max(rayon, (q - boite.center).magnitude);
+            return encombrements[(i, toutesAnimations)] = (boite.center, rayon);
+        }
+
+        /// <summary>Recule la caméra (même angle qu'avant : de trois quarts, un peu au-dessus) pour qu'une boule de ce
+        /// rayon autour du centre tienne dans l'image, plateau tournant compris.</summary>
+        static void Viser(Camera cam, Transform plateau, Vector3 centre, float rayon)
+        {
+            var vise = plateau.position + centre;
+            var direction = (Quaternion.Euler(0f, -28f, 0f) * Vector3.forward * 8.4f + Vector3.up * 1.6f).normalized;
+            float distance = rayon / Mathf.Sin(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            cam.transform.position = vise + direction * distance;
+            cam.transform.LookAt(vise);
+            cam.farClipPlane = distance + rayon * 2f + 10f;
         }
 
         /// <summary>
@@ -266,7 +322,7 @@ namespace Plouf
                 plateaux[i] = new GameObject("Studio photo " + i).transform;
                 plateaux[i].position = Studio + new Vector3(140f + 40f * i, 0f, 0f);
                 cameras[i] = Camera_("Photographe " + i, plateaux[i], portraits[i], 6.6f, 1.1f);
-                Poser(i, plateaux[i], out _);
+                Poser(i, plateaux[i], out _, cameras[i], false, 1.04f);
             }
             for (int k = 0; k < 2; k++) yield return null;
             // la photo est prise à la main : sans ça, rien ne garantit qu'une image ait été dessinée entre-temps
@@ -437,7 +493,8 @@ namespace Plouf
                 if (J.montre != J.choix)
                 {
                     if (J.support != null) Destroy(J.support.gameObject);
-                    J.support = Poser(J.choix, J.plateau, out J.animateur);
+                    // marge : le plateau tourne de ±24° et le modèle arrive en rebondissant
+                    J.support = Poser(J.choix, J.plateau, out J.animateur, J.camera, true, 1.12f);
                     J.gelee = J.support.gameObject.AddComponent<Gelee>();
                     J.gelee.animateur = J.animateur;
                     J.gelee.Etirer(0.7f);

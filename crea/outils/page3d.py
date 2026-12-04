@@ -57,7 +57,9 @@ CONFIG = {
             "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunette_G": "Lunette_G", "lunette_D": "Lunette_D"},
         exclure=("piquant_tire_", "bouclier"), repos=("Touche", 0.0), membres=("Queue",),
         cible=6000, unity={"Capacite": 3.0, "Ulti": 1.8},
-        minimums={"epines": 10 ** 6}),   # la version jeu de la page fait des épines légères : allégées, elles s'ouvraient (pics creux)
+        # la version jeu de la page fait des épines et des nageoires légères : allégées, elles s'ouvraient (pics creux,
+        # nageoires transparentes), on les garde entières
+        minimums={n: 10 ** 6 for n in ("epines", "nageoire_G_geo", "nageoire_D_geo", "queue_haut", "queue_bas")}),
     "blobfish": dict(
         racine="blobfish", centre=(0, 0.34, 0), rayon=0.5, rayon_jeu=1.05, place=(0, 0.05, -0.5),
         os={"blobfish": "Racine", "deplacement": "Centre", "corps": "Corps", "nez_rig": "Nez", "levres_rig": "Levres",
