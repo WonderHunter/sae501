@@ -332,13 +332,19 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   | `vue_tortues.png` | le lagon sous la verrière |
   | `vue_recif.png` | dans le tunnel du récif, avec les méduses |
 
+  Deux vues de contrôle ne sont pas dans la liste par défaut : `sortie` (dans le tunnel des requins, vers le lagon) et `entree` (l'entrée du tunnel des requins, depuis le bassin de la baleine).
+
 - **Comment c'est fait** (`outils/niveau_aquarium.py`) :
   - Chaque bassin « possède » des morceaux de piste (`Plan` : début, fin, portée, avance). Une carte de champs, découpée en carrés (marching squares), dit à qui appartient chaque point. Les murs (socle, vitre, montants, collision) suivent les frontières entre bassins et entre un bassin et le hall. Ils sont percés là où passent les tunnels, avec un collier autour.
+  - **L'eau dans les tunnels est au niveau du lagon** (`SURFACE_TUNNEL` = 27,5, aussi dans `milieux` pour le jeu) : là où un tunnel monte plus haut, il y a de l'air au-dessus, comme dans le lagon où il débouche. Une bande d'eau est posée dans le tube à cette hauteur, et les surfaces d'eau des bassins sont trouées là où passe un tunnel (`eau_trouee`). Avant, les tunnels étaient pleins jusqu'en haut : on passait du lagon à moitié plein à un tuyau plein d'eau qui flottait au-dessus.
+  - **Le tunnel des requins commence 6 m avant la frontière des bassins** (`s_A0 - 6`) : le mur baleine / requins coupe son entrée en biais, et sinon un morceau de vitre et de collision restait devant le bas de l'entrée.
+  - **Sous un tunnel, le sable épouse le tube** (0,5 m en dessous) et le rejoint au niveau de la piste sur les côtés. Avant, il y avait une large tranchée, et un coureur pouvait se coincer dans le recoin sous le flanc du tube (vu en Play mode à la sortie du tunnel du récif).
   - Les tunnels sont des anneaux autour de l'axe de la piste : sol jusqu'à 40° du fond, muret en tôle jusqu'à 60°, verre au-dessus. Arceaux noirs tous les 3,5 m, lignes de lumière au pied et en haut des murets, flèches au sol. Les objets transparents (eaux et verres) passent par la couleur des sommets, sans `preparer` (sinon `cuire()` supprime les faces trop transparentes).
   - Les animaux (baleine, requins, tortues) sont des objets séparés, avec l'origine au centre de l'animal. Dans Unity, `Effets/Nageur.cs` les fait onduler sur place.
   - Pour les rendus seulement : le toit et les murs du bâtiment font de l'ombre, des projecteurs éclairent chaque bassin d'en haut, l'eau est un volume qui brille un peu, un ciel bleu est posé au-dessus de la verrière.
 - **Côté Unity** : le circuit est le 3e de `ConstructeurScene.Circuits` (scène `Course_Aquarium`). Les objets « Verre … » prennent le matériau `Verre` (shader `Plouf/Verre`), et les animaux reçoivent `Nageur`. `ChasseDonnees` a un champ `annonce` (« CHASSE D'EAU ! » par défaut). Scène construite le 2026-12-04 dans l'éditeur ouvert (`unity command script eval`, en appelant `Construire` sur ce seul circuit).
-- **Pas encore testé en Play mode** : il faut vérifier que les IA font leurs tours sans être replacées (spirale du tunnel des requins, lagon).
+- **Testé en Play mode le 2026-12-04** (6 IA, 3 puis 5 tours) : environ 25 s par tour (75 à 80 s pour 3 tours), aucune erreur à part le serveur des highscores injoignable. Au 1er essai, le crabe est resté coincé sous le flanc du tunnel du récif sans être replacé : en tremblotant, sa vitesse repassait au-dessus du seuil de `Coureur`. Corrigé côté décor (le sable sous les tubes) et côté jeu : **`Coureur` replace aussi un coureur qui accélère sans avancer sur la piste** (4 s pour une IA, 7 s pour un joueur). Au 2e essai sur 5 tours, aucun coureur n'a été replacé. En éditeur, `Coureur.Replacer` écrit « Plouf : … replacé à s = … » dans la console, pour voir où l'on se coince.
+- **Attention, les courses de test envoient leurs résultats au vrai site** (`Statistiques.Adresse`) : pour un test, mettre `Plouf.Statistiques.Adresse` sur une adresse bidon au début du Play mode. Les parties 14 et 15 du 2026-12-04 sont des courses de test faites uniquement par des IA.
 
 ## Le prototype Unity (`../sae501-unity-anatidae/`)
 
@@ -564,7 +570,7 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
    - valider le niveau Récif Bonbon et son nom ;
    - valider le niveau Volcan Plouf et son nom ;
    - valider le niveau Tout à l'égout et son nom ;
-   - valider le niveau L'aquarium englouti (décor refait le 2026-12-04 d'après des photos de vrais aquariums) et son nom ; le tester en Play mode.
+   - valider le niveau L'aquarium englouti (décor refait le 2026-12-04 d'après des photos de vrais aquariums, testé en Play mode le même jour) et son nom.
 2. Le **prototype Unity** de Volcan Plouf tourne et il est **en ligne** sur `gestion.sae501.lbalocchi.fr/jeu/` (voir « Mettre le jeu en ligne ») ; à faire tester par l'équipe. Il reste à :
    - jouer une course entière sur la version en ligne : à l'arrivée, les QR codes doivent s'afficher et la partie doit apparaître dans `/admin/` ;
    - envoyer un vrai avis depuis un téléphone (il doit arriver sur Discord) et se connecter à `/admin/` ;

@@ -36,7 +36,7 @@ LIT, PENTE = LARGEUR / 2 + 2.0, 1.15       # demi-largeur du lit aplani sous la 
 SOL_HALL = -1.0                            # sol du hall des visiteurs
 TOIT = 50.0                                # plafond du bâtiment
 MARGE_HALL = 22.0                          # hall tout autour des bassins
-SURFACE_TUNNEL = 1000.0                    # les tunnels sont pleins d'eau
+SURFACE_TUNNEL = 27.5                      # dans les tunnels, l'eau est au niveau du lagon (ils y débouchent) : au-dessus, de l'air
 
 # les bassins : fond, surface de l'eau, haut des vitres
 BASSINS = {
@@ -280,6 +280,38 @@ def chainer(bords):
     return chaines
 
 
+def decouper_convexe(poly, fenetre):
+    """Garde la partie de 'poly' qui est dans le polygone convexe 'fenetre' (en x, y)."""
+    sens = sum((b.x - a.x) * (b.y + a.y) for a, b in zip(fenetre, fenetre[1:] + fenetre[:1])) < 0   # vrai : anti-horaire
+    for a, b in zip(fenetre, fenetre[1:] + fenetre[:1]):
+        def dedans(p):
+            v = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+            return v >= -1e-9 if sens else v <= 1e-9
+
+        sortie = []
+        for k, p in enumerate(poly):
+            prec = poly[k - 1]
+            if dedans(p):
+                if not dedans(prec):
+                    sortie.append(intersection(prec, p, a, b))
+                sortie.append(p)
+            elif dedans(prec):
+                sortie.append(intersection(prec, p, a, b))
+        poly = sortie
+        if not poly:
+            break
+    return poly
+
+
+def intersection(p, q, a, b):
+    d1, d2 = q - p, b - a
+    den = d1.x * d2.y - d1.y * d2.x
+    if abs(den) < 1e-12:
+        return p.copy()
+    t = ((a.x - p.x) * d2.y - (a.y - p.y) * d2.x) / den
+    return p + d1 * t
+
+
 class Cylindre:
     """Volume d'un tunnel (pour percer les murs et éloigner le décor)."""
 
@@ -449,7 +481,9 @@ class Niveau:
         so, L = self.so, c.longueur
         self.s_A0, self.s_A1 = so(54) - 2, so(4)          # tunnel des requins
         self.s_B0, self.s_B1 = so(17) + 2, so(24) + 8      # tunnel du récif
-        self.tunnels = [Tunnel("Tunnel des requins", self.s_A0, self.s_A1, ("34506B", "2E4860"), ("2A3242", "252C3B"), LED),
+        # le mur baleine / requins coupe l'entrée du tunnel des requins en biais (le bassin des requins le pousse) :
+        # le tunnel commence 6 m plus tôt pour que tout le mur soit traversé par le tube (sinon il bouche le bas de l'entrée)
+        self.tunnels = [Tunnel("Tunnel des requins", self.s_A0 - 6, self.s_A1, ("34506B", "2E4860"), ("2A3242", "252C3B"), LED),
                         Tunnel("Tunnel du recif", self.s_B0, self.s_B1, ("3B5A6E", "345166"), ("2C3240", "272D3A"), "5FE0D0")]
         self.zones = [("baleine", 0.0), ("requins", self.s_A0), ("tortues", self.s_A1), ("recif", self.s_B0), ("baleine", self.s_B1)]
         c.zones = self.zones
@@ -545,9 +579,15 @@ class Niveau:
                 z = max(fond + (0.6 + dunes) * f, haut)
                 if z > fond + 1.5:   # talus de rochers bosselés
                     z += (1.2 * noise.noise(Vector((x * 0.11, y * 0.11, z * 0.08 + 9.1))) + 0.5) * min(1.0, (z - fond - 1.5) / 4.0)
+        # sous un tunnel, le sable épouse le tube (0,5 m en dessous) et le rejoint au niveau de la piste sur les côtés :
+        # pas de tranchée, donc pas de recoin sous le flanc du tube où un coureur pourrait se coincer
+        rc = R_OUT + 0.5
         for _co, k, dh in self.arbre_axes.find_range((x, y, 0), R_OUT + 20.0):
             a = self.axes[k]
-            z = min(z, a.z - R_OUT - 0.4 + max(0.0, dh - R_OUT) * 1.1)
+            plafond = a.z - DECAL + max(0.0, dh - rc) * 1.1
+            if dh < rc:
+                plafond = min(plafond, a.z - math.sqrt(rc * rc - dh * dh))
+            z = min(z, plafond)
         return max(z, SOL_HALL - 5.0)
 
     def z(self, x, y):
@@ -606,7 +646,8 @@ class Niveau:
         clairs = {"baleine": D.mat("E6DDC6", 0.85, 0.0), "tortues": D.mat("FFF6E6", 0.85, 0.0)}
         lumiere = D.mat("8FDCFF", 0.2, 0.5, emission=4.0)
         socle = D.mat("1A2130", 0.4, 0.5)
-        for nom, (debut, fin) in (("baleine", (self.s_B1 - L + 3, self.s_A0 - 3)), ("tortues", (self.s_A1 + 3, self.s_B0 - 3))):
+        ta, tb = self.tunnels
+        for nom, (debut, fin) in (("baleine", (tb.fin - L + 3, ta.debut - 3)), ("tortues", (ta.fin + 3, tb.debut - 3))):
             k = int((fin - debut) / pas)
             abscisses = [debut + (fin - debut) * i / k for i in range(k + 1)]
             rangs = [[c.position(s, u, 0.06) for u in (-W / 2, -W / 4, 0, W / 4, W / 2)] for s in abscisses]
@@ -694,7 +735,9 @@ class Niveau:
         fins = [pts[0]]
         for a, b in zip(pts, pts[1:]):
             lg = (b - a).length
-            proche = any(self.dans_tunnel(Vector((p.x, p.y, z)), 4.0) for p in (a, b, (a + b) / 2) for z in range(-1, 40, 3))
+            pas_t = max(1, int(math.ceil(lg / 1.0)))
+            proche = any(self.dans_tunnel(Vector((q.x, q.y, z)), 4.0) for q in (a.lerp(b, k / pas_t) for k in range(pas_t + 1))
+                         for z in range(-1, 40, 3))
             n = max(1, int(math.ceil(lg / (0.8 if proche else 6.0))))
             for k in range(1, n + 1):
                 fins.append(a.lerp(b, k / n))
@@ -868,11 +911,65 @@ class Niveau:
             lot = D.Lot("Eau " + nom, [E.mat_eau("Eau " + nom, hexa, 0.55, dessous)])
             z = BASSINS[nom]["eau"]
             for pts in self.morceaux[nom][0]:
-                E.face_vers(lot, lot.materiaux[0], [Vector((p.x, p.y, z)) for p in pts], (0, 0, 1))
+                q = [Vector((p.x, p.y, z)) for p in pts]
+                if nom != "tortues" and self.dans_tunnel(sum(q, Vector()) / len(q), 3.0):
+                    self.eau_trouee(lot, q)
+                else:
+                    E.face_vers(lot, lot.materiaux[0], q, (0, 0, 1))
             o = lot.fin(lisse=False)
             o.visible_shadow = False
             self.objets_eau.append(o)
             self.transparents.append(o)
+        # dans les tunnels, là où ils montent au-dessus du niveau du lagon : une surface d'eau (de l'air au-dessus)
+        c = self.c
+        for tu in self.tunnels:
+            lot = D.Lot("Eau " + tu.nom.lower(), [E.mat_eau("Eau " + tu.nom.lower(), TRANSPARENTS["Eau " + tu.nom.lower()][0], 0.55,
+                                                            "9FD8F5")])
+            rangs = []
+            s = tu.debut
+            while s <= tu.fin:
+                o_ = axe(c, s)
+                t_ = c.tangente(s)
+                ecart = (SURFACE_TUNNEL - o_.z) * math.sqrt(max(0.0, 1 - t_.z ** 2))
+                r = R_VERRE - 0.05
+                dedans = abs(ecart) < r - 0.05 and self.plan.proprietaire(o_.x, o_.y) != "tortues"
+                if dedans:
+                    w = math.sqrt(r * r - ecart * ecart)
+                    lat = Vector((-t_.y, t_.x, 0)).normalized()
+                    rangs.append([Vector((o_.x, o_.y, SURFACE_TUNNEL)) + lat * w, Vector((o_.x, o_.y, SURFACE_TUNNEL)) - lat * w])
+                elif rangs:
+                    self.bande_eau(lot, rangs)
+                    rangs = []
+                s += 1.0
+            self.bande_eau(lot, rangs)
+            if lot.faces:
+                o = lot.fin(lisse=False)
+                o.visible_shadow = False
+                self.objets_eau.append(o)
+                self.transparents.append(o)
+                info(o.name, len(o.data.polygons), "faces")
+
+    @staticmethod
+    def bande_eau(lot, rangs):
+        for r1, r2 in zip(rangs, rangs[1:]):
+            E.face_vers(lot, lot.materiaux[0], [r1[0], r2[0], r2[1], r1[1]], (0, 0, 1))
+
+    def eau_trouee(self, lot, q):
+        """Morceau (convexe) de surface d'eau coupé en petits carrés : on enlève ceux qui sont dans un tunnel."""
+        z = q[0].z
+        x0, x1 = min(p.x for p in q), max(p.x for p in q)
+        y0, y1 = min(p.y for p in q), max(p.y for p in q)
+        pas = 0.5
+        nx, ny = max(1, int(math.ceil((x1 - x0) / pas))), max(1, int(math.ceil((y1 - y0) / pas)))
+        for i in range(nx):
+            for j in range(ny):
+                xa, ya = x0 + (x1 - x0) * i / nx, y0 + (y1 - y0) * j / ny
+                xb, yb = x0 + (x1 - x0) * (i + 1) / nx, y0 + (y1 - y0) * (j + 1) / ny
+                if self.dans_tunnel(Vector(((xa + xb) / 2, (ya + yb) / 2, z)), -0.25):
+                    continue
+                carre = decouper_convexe([Vector((xa, ya, z)), Vector((xb, ya, z)), Vector((xb, yb, z)), Vector((xa, yb, z))], q)
+                if len(carre) >= 3:
+                    E.face_vers(lot, lot.materiaux[0], carre, (0, 0, 1))
 
     # --- le bâtiment : murs, piliers, plafond et verrière ------------------------------------------
     def batiment(self, collision):
@@ -1547,7 +1644,7 @@ class Niveau:
 # Export vers Unity
 # ---------------------------------------------------------------------------
 TRANSPARENTS = {"Eau baleine": ("1F74AE", 0.7), "Eau requins": ("1B6299", 0.7), "Eau tortues": ("35BFCF", 0.6),
-                "Eau recif": ("2389B5", 0.7), "Verre bassins": ("DDF6FF", 0.1), "Verre tunnel des requins": ("E6FBFF", 0.12),
+                "Eau recif": ("2389B5", 0.7), "Eau tunnel des requins": ("1F74AE", 0.7), "Eau tunnel du recif": ("2389B5", 0.7), "Verre bassins": ("DDF6FF", 0.1), "Verre tunnel des requins": ("E6FBFF", 0.12),
                 "Verre tunnel du recif": ("F2E8FF", 0.12), "Verre verriere": ("DDF6FF", 0.3)}
 
 
@@ -1597,9 +1694,9 @@ def exporter(niv, dossier):
         "milieux": [niv.milieu(i * c.pas) for i in range(c.n)],
         "ambiances": [
             {"nom": "baleine", "eau": "2D8FCC", "densite": 0.02, "air": "E9E2F6", "densite_air": 0.002},
-            {"nom": "tunnel des requins", "eau": "3AA6D8", "densite": 0.017, "air": "E9E2F6", "densite_air": 0.002},
+            {"nom": "tunnel des requins", "eau": "3AA6D8", "densite": 0.017, "air": "BFD7E6", "densite_air": 0.004},
             {"nom": "lagon", "eau": "38C2D2", "densite": 0.016, "air": "F3EEFF", "densite_air": 0.0015},
-            {"nom": "tunnel du recif", "eau": "3FB0CF", "densite": 0.017, "air": "E9E2F6", "densite_air": 0.002},
+            {"nom": "tunnel du recif", "eau": "3FB0CF", "densite": 0.017, "air": "BFD7E6", "densite_air": 0.004},
         ],
         # courants (m/s le long de la piste) : les tapis roulants des tunnels ; la baleine qui souffle pousse dans sa boucle
         "courants": [
@@ -1852,6 +1949,20 @@ def main():
         q, cible = c.position(s0 - 16, 2.5), c.position(s0 + 30, -2.0)
         NL.viser(cam, Vector((q.x, q.y, eau + 3.0)), Vector((cible.x, cible.y, eau + 3.5)))
         rendre("vue_tortues.png")
+
+    if "sortie" in vues:
+        s0 = niv.s_A1 - 30
+        peloton(s0 + 8, hauteur=2.6)
+        cam_d.type, cam_d.lens = "PERSP", 20
+        NL.viser(cam, axe(c, s0) + Vector((0, 0, 1.5)), axe(c, s0 + 30) + Vector((0, 0, 0.5)))
+        rendre("vue_sortie.png")
+
+    if "entree" in vues:   # l'entrée du tunnel des requins, depuis le bassin de la baleine
+        s0 = niv.tunnels[0].debut - 16
+        peloton(s0 + 9, hauteur=2.0)
+        cam_d.type, cam_d.lens = "PERSP", 22
+        NL.viser(cam, c.position(s0, 0, 4.5), axe(c, s0 + 22) + Vector((0, 0, -1.0)))
+        rendre("vue_entree.png")
 
     if "recif" in vues:
         s0 = so(20)

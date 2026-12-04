@@ -28,6 +28,8 @@ namespace Plouf
         float sSur;               // dernier avancement où l'on était bien sur la piste
         float tempsCoince;
         float tempsMauvaisSens;
+        float meilleureDistance;  // le plus loin atteint (pour voir si l'on avance encore)
+        float tempsSansProgres;
 
         void Awake() => Seabob = GetComponent<Seabob>();
 
@@ -42,6 +44,13 @@ namespace Plouf
             Perles = 0;
             miParcours = false;
             Seabob.Placer(PositionSure(S, decalage), piste.TangentePlate(S));
+            OublierProgres();
+        }
+
+        void OublierProgres()
+        {
+            meilleureDistance = Distance;
+            tempsSansProgres = 0f;
         }
 
         /// <summary>Sur la piste, dans l'eau (la hauteur de l'eau dépend de l'endroit : égouts, cuvette, tuyaux pleins).</summary>
@@ -62,6 +71,11 @@ namespace Plouf
             Seabob.Placer(PositionSure(s, 0f), piste.TangentePlate(s));
             S = s;
             tempsCoince = 0f;
+            OublierProgres();
+#if UNITY_EDITOR
+            // pour les tests : on voit où les coureurs se coincent
+            Debug.Log($"Plouf : {nom} replacé à s = {s:0} m (tour {Tour})");
+#endif
         }
 
         void FixedUpdate()
@@ -108,7 +122,19 @@ namespace Plouf
             // perdu ou coincé : on le replace
             bool coince = !Seabob.Bloque && !Seabob.Entrave && Seabob.Gaz > 0.5f && Seabob.Corps.linearVelocity.magnitude < 1.5f;
             tempsCoince = coince ? tempsCoince + Time.fixedDeltaTime : 0f;
-            if (ecart > 45f || transform.position.y < -70f || tempsCoince > (EstJoueur ? 4f : 2.5f)) Replacer();
+            // coincé en tremblotant contre le décor : la vitesse remonte par à-coups, mais on n'avance plus sur la piste
+            float distance = Distance;
+            if (distance > meilleureDistance + 2f || distance < meilleureDistance - 100f)
+            {
+                meilleureDistance = distance;
+                tempsSansProgres = 0f;
+            }
+            else if (!Seabob.Bloque && !Seabob.Entrave && Seabob.Gaz > 0.5f)
+            {
+                tempsSansProgres += Time.fixedDeltaTime;
+            }
+            if (ecart > 45f || transform.position.y < -70f || tempsCoince > (EstJoueur ? 4f : 2.5f) ||
+                tempsSansProgres > (EstJoueur ? 7f : 4f)) Replacer();
             if (!EstJoueur && MauvaisSens && tempsMauvaisSens > 3f) Replacer();
         }
 
