@@ -90,10 +90,12 @@ CONFIG = {
     # Tentacule<i>_<k> : Gelee y mettrait ses ressorts (et ses frappes) par-dessus l'animation de la page.
     # L'encre de l'ulti est retirée (Unity fait son nuage), la transparence de l'ulti aussi (Unity a son shader fantôme).
     "pieuvre": dict(
-        # le .glb est la « version jeu » de la page : tentacules levées de 0,7 rad à la racine, la 2e et la 7e tournées de
-        # 22,5° vers l'avant (sinon la 7e passait dans la poignée gauche) ; avec 25 cm de plus que l'ancienne pieuvre, elles
-        # restent à 15 cm au moins de la coque, des ailerons, des poignées et de l'arrière (vérifié sur la pose de repos)
-        racine="pieuvre", centre=(0, 0.8, 0), rayon=0.36, rayon_jeu=0.95, place=(0, 0.12, 0.55),
+        # le .glb est la « version jeu » de la page : les tentacules montent à la base (+0,7 et +0,2 rad sur les 2 premiers
+        # os) puis retombent en arc (-0,35 rad sur chacun des 7 autres), sauf celle qui fait coucou ; la 2e et la 7e sont
+        # tournées de 22,5° vers l'avant (sinon la 7e passait dans la poignée gauche). Avec 20 cm de plus que l'ancienne
+        # pieuvre, au repos, elles restent à 20 cm au moins de la coque, de la selle, des ailerons, des poignées et de
+        # l'arrière, et leurs bouts pendent de chaque côté à hauteur du bas de la coque
+        racine="pieuvre", centre=(0, 0.8, 0), rayon=0.36, rayon_jeu=0.95, place=(0, 0.12, 0.5),
         os={"pieuvre": "Racine", "deplacement": "Centre", "corps": "Corps", "bonnet_rig": "Bonnet", "bouche_rig": "Bouche",
             "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
             **{f"tentacule_{n}": f"Tentacule{n}" for n in range(1, 9)},
