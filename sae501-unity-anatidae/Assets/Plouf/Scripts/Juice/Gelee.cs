@@ -233,7 +233,7 @@ namespace Plouf
             // membres mous (raideur basse = ça ballotte plus)
             Ajouter("Queue", 70f, 6f, 0.65f, false, false, "Queue");
             Ajouter("Nez", 60f, 4.5f, 0.6f, false, false, "Nez");
-            Ajouter("Yeux", 85f, 5f, 0.5f, false, false, "Yeux");
+            Ajouter("Yeux", 170f, 17f, 0.5f, false, false, "Yeux");   // tiges des yeux du crabe : raides et amorties (2026-12-04 : « remuent trop »)
             Ajouter("Levres", 120f, 6f, 0.5f, false, false, "Levres");
             // pas de ressort sur le couvercle de l'huître : le ressort freine la vitesse absolue, donc en course la coque
             // traînait d'1 à 2 m derrière et fouettait dans les virages. Elle suit l'animation de Blender (et l'écrasement du corps).
@@ -249,7 +249,7 @@ namespace Plouf
             Ajouter("BrasG", 190f, 10f, 0.5f, true, true, "Bras_G", "Pince_G");
             for (int r = 0; r < 3; r++)
                 foreach (var s in new[] { "G", "D" })
-                    Ajouter($"Patte{r}{s}", 55f, 4f, 0.6f, false, false, $"Patte{r}_{s}_haut", $"Patte{r}_{s}_bas");
+                    Ajouter($"Patte{r}{s}", 140f, 15f, 0.6f, false, false, $"Patte{r}_{s}_haut", $"Patte{r}_{s}_bas");   // pattes du crabe : idem
 
             foreach (var n in new[] { "Oeil_G", "Oeil_D" })
                 if (T(n) != null) yeux.Add(T(n));
