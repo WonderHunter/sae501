@@ -145,14 +145,16 @@ def depuis_zip(chemin):
 
 
 def trouver_glb(nom, cfg):
+    """Le plus récent des .glb et .zip du perso : un .zip qu'on vient de télécharger passe avant le .glb sorti d'un
+    ancien .zip (sinon on reconvertissait l'ancien modèle sans le voir)."""
     dossier = os.path.join(CREA, "persos", nom)
-    for f in (f"{nom}.glb", f"{cfg['racine']}.glb", f"{nom}_page3d.glb"):
-        if os.path.exists(os.path.join(dossier, f)):
-            return os.path.join(dossier, f)
-    for f in (f"{cfg['racine']}.zip", f"{nom}.zip"):
-        if os.path.exists(os.path.join(dossier, f)):
-            return depuis_zip(os.path.join(dossier, f))
-    raise SystemExit(f"Pas de .glb (ni de .zip) pour {nom} dans {dossier} : le télécharger depuis la page Personnages 3D")
+    noms = [f"{nom}.glb", f"{cfg['racine']}.glb", f"{nom}_page3d.glb", f"{cfg['racine']}.zip", f"{nom}.zip"]
+    trouves = [os.path.join(dossier, f) for f in dict.fromkeys(noms) if os.path.exists(os.path.join(dossier, f))]
+    if not trouves:
+        raise SystemExit(f"Pas de .glb (ni de .zip) pour {nom} dans {dossier} : le télécharger depuis la page Personnages 3D")
+    choisi = max(trouves, key=os.path.getmtime)
+    print(f"MODELE DE LA PAGE : {os.path.basename(choisi)}", flush=True)
+    return depuis_zip(choisi) if choisi.endswith(".zip") else choisi
 
 
 # ---------------------------------------------------------------------------
