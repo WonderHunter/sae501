@@ -63,7 +63,8 @@ namespace Plouf
             u = Mathf.Clamp(u, -bord, bord);
             float precedent = 0f;
 
-            var p = Lancer("Piquant", pic, piste.Position(s, u, 1.3f), piste.Tangente(s) * vs, viePic, 1.8f);
+            // 3 fois sa taille (2,2 m de long) : à 1,8, on le voyait mal depuis la caméra derrière le coureur (2026-12-04)
+            var p = Lancer("Piquant", pic, piste.Position(s, u, 1.3f), piste.Tangente(s) * vs, viePic, 3f);
             p.rayon = 1.1f;
             p.tourne = new Vector3(0f, 0f, 900f);   // il tourne sur lui-même comme une vrille
             p.Trajectoire = age =>

@@ -55,15 +55,16 @@ CONFIG = {
         os={"poisson_globe": "Racine", "deplacement": "Centre", "gonflable": "Corps", "bouche_rig": "Bouche", "queue": "Queue",
             "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D", "oeil_G": "Oeil_G", "oeil_D": "Oeil_D",
             "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunette_G": "Lunette_G", "lunette_D": "Lunette_D"},
-        exclure=("piquant_tire_", "bouclier"), repos=("Touche", 0.0),
-        cible=6000, minimums={"epines": 1800}, unity={"Capacite": 3.0, "Ulti": 1.8}),
+        exclure=("piquant_tire_", "bouclier"), repos=("Touche", 0.0), membres=("Queue",),
+        cible=6000, unity={"Capacite": 3.0, "Ulti": 1.8},
+        minimums={"epines": 10 ** 6}),   # la version jeu de la page fait des épines légères : allégées, elles s'ouvraient (pics creux)
     "blobfish": dict(
         racine="blobfish", centre=(0, 0.34, 0), rayon=0.5, rayon_jeu=1.05, place=(0, 0.05, -0.5),
         os={"blobfish": "Racine", "deplacement": "Centre", "corps": "Corps", "nez_rig": "Nez", "levres_rig": "Levres",
             "bouche": "Bouche", "queue": "Queue", "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D",
             "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
             "oeil_G_paupiere": "Paupiere_G", "oeil_D_paupiere": "Paupiere_D", "bandeau_rig": "Bandeau"},
-        exclure=(), repos=("Touche", 0.0),
+        exclure=(), repos=("Touche", 0.0), membres=("Queue",),
         cible=6000, minimums={}, unity={"Capacite": 3.5, "Ulti": 2.0}),
     "huitre": dict(
         racine="huitre", centre=(0, 0.21, 0), rayon=0.5, rayon_jeu=1.2, place=(0, 0, -1.0),
@@ -85,6 +86,7 @@ CONFIG = {
             **{f"patte_{c}{i + 1}": f"Patte{i}_{c}_haut" for c in "GD" for i in range(3)},
             **{f"genou_{c}{i + 1}": f"Patte{i}_{c}_bas" for c in "GD" for i in range(3)}},
         exclure=("pince_lancee",), repos=("Touche", 0.0), membres=("Patte", "Bras"),
+        projectile=("pince_lancee", "pince"),   # la pince du boomerang de Unity : celle de la page
         cible=7000, minimums={}, unity={"Capacite": 1.6, "Ulti": 2.8}),
     # 8 tentacules molles à 9 os (tentacule_<n>_os_<k>), avec leurs ventouses sur les mêmes os. Pas de noms
     # Tentacule<i>_<k> : Gelee y mettrait ses ressorts (et ses frappes) par-dessus l'animation de la page.
@@ -429,6 +431,51 @@ def alleger(objets, cible, minimum=MINIMUM_PIECE, minimums=None):
             o.data.shade_smooth()
 
 
+def exporter_projectile(nom, noeud, nom_fbx, echelle, repos, dossier_unity):
+    """Le projectile que l'ulti lance (la pince du crabe...) : les pièces sous `noeud`, prises dans le repère de ce nœud
+    (dans la page, il est caché à l'échelle 0,0001), à l'échelle du jeu, centrées, pointe vers l'avant (-Y) et à plat
+    comme l'ancien (animer.py), couleurs cuites. -> <Modeles>/Projectiles/<nom_fbx>.fbx"""
+    g = bpy.data.objects.get(noeud)
+    if g is None:
+        print(f"ATTENTION : pas de {noeud} dans le .glb de {nom}, projectile {nom_fbx} pas exporté", flush=True)
+        return
+    sous = [g] + list(g.children_recursive)
+    for o in sous:   # la pose de repos de la page (sans l'action que l'import a pu brancher)
+        if o.animation_data is not None:
+            o.animation_data.action = None
+        if o.name in repos and o is not g:
+            o.matrix_basis = repos[o.name]
+    bpy.context.view_layer.update()
+    G = g.matrix_world.inverted()
+    copies = []
+    for o in sous:
+        if o.type != "MESH":
+            continue
+        c = o.copy()
+        c.data = o.data.copy()
+        c.animation_data_clear()
+        bpy.context.scene.collection.objects.link(c)
+        c.parent = None
+        c.matrix_world = Matrix.Scale(echelle, 4) @ G @ o.matrix_world
+        copies.append(c)
+    bpy.context.view_layer.update()
+    garder = []
+    for c in copies:
+        cuire_page(c)
+        if len(c.data.polygons):
+            E.un_seul_materiau(c)
+            garder.append(c)
+        else:
+            bpy.data.objects.remove(c, do_unlink=True)
+    obj = E.fusionner(garder, nom_fbx)
+    co = np.array([v.co[:] for v in obj.data.vertices])
+    centre = (co.min(0) + co.max(0)) / 2
+    obj.data.transform(Matrix.Translation(Vector((-centre).tolist())))
+    obj.data.transform(Matrix.Rotation(math.radians(90), 4, "X"))   # les doigts (vers le haut dans la page) vers l'avant
+    E.exporter_fbx([obj], os.path.join(dossier_unity, "Projectiles", f"{nom_fbx}.fbx"))
+    bpy.data.objects.remove(obj, do_unlink=True)
+
+
 # ---------------------------------------------------------------------------
 def traiter(nom, dossier_unity, glb):
     cfg = CONFIG[nom]
@@ -448,6 +495,9 @@ def traiter(nom, dossier_unity, glb):
         if o.animation_data is not None:
             for piste in list(o.animation_data.nla_tracks):
                 o.animation_data.nla_tracks.remove(piste)
+
+    if cfg.get("projectile"):
+        exporter_projectile(nom, *cfg["projectile"], cfg["rayon_jeu"] / cfg["rayon"], repos, dossier_unity)
 
     # pièces retirées (avec leurs enfants)
     exclues = set()
