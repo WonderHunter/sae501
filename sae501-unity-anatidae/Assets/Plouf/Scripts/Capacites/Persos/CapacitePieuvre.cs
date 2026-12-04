@@ -4,17 +4,19 @@ using UnityEngine;
 namespace Plouf
 {
     /// <summary>
-    /// Pieuvre. Capacité : 4 claques sur les fesses des voisins : à chaque fois, une tentacule s'étire jusqu'à leur derrière (CLAC !).
-    /// Ulti : invisible et intouchable pendant 5 s (on la voit à peine, les attaques et les coureurs la traversent).
+    /// Pieuvre. Capacité : 4 claques sur les fesses des voisins, à droite puis à gauche : une tentacule s'enroule, puis claque en s'étirant (CLAC !).
+    /// Ulti : POUF, un nuage d'encre, et elle est invisible et intouchable jusqu'à 5 s (on la voit à peine, les attaques et les coureurs la traversent).
+    /// Les temps viennent des animations de la page 3D (personnages.js, pieuvreClips) : à changer ensemble.
     /// </summary>
     public class CapacitePieuvre : Capacite
     {
         [Tooltip("Matériau transparent (shader Plouf/Fantome)")]
         public Material fantome;
-        public float dureeInvisible = 5f;
         public float portee = 7.5f;
 
-        static readonly float[] Claques = { 0.25f, 0.42f, 0.6f, 0.75f };   // contacts (= CLAQUES dans animer.py)
+        static readonly float[] Claques = { 0.62f, 1.12f, 1.62f, 2.12f };   // contacts (SLAPS de la page : droite, gauche, droite, gauche)
+        const float DureeCapacite = 2.6f;
+        const float Pouf = 0.42f, Retour = 5f, DureeUlti = 5.6f;   // ulti : nuage d'encre, invisible jusqu'à 5 s
         static readonly string[] Mots = { "CLAC !", "SCHLAK !", "CLAC !", "PAF !" };
 
         Renderer[] rendus;
@@ -27,23 +29,16 @@ namespace Plouf
         public override string TexteCapacite => "Quatre claques sur les fesses des voisins, à droite et à gauche.";
         public override string TexteUlti => "Invisible et intouchable pendant 5 s : tout la traverse.";
 
-        protected override IEnumerator DeroulerCapacite()   // animation de 0,9 s
+        protected override IEnumerator DeroulerCapacite()   // animation de 2,6 s (page 3D)
         {
             var cibles = Proches(portee, 2);
             if (cibles.Count == 0) Crier("FLAP FLAP !", Color.white, Ui.Violet, 0.8f);
             for (int i = 0; i < Claques.Length && cibles.Count > 0; i++)
             {
-                yield return A(Claques[i] - 0.19f);
-                var victime = cibles[i % cibles.Count];
-                var mot = Mots[i];
-                bool lance = gelee != null && gelee.Frapper("Tentacule", () => Fesses(victime), () => Fesser(victime, mot), 0.1f, 0.09f, 0.05f, 0.28f);
-                if (!lance)
-                {
-                    yield return A(Claques[i]);
-                    Fesser(victime, mot);
-                }
+                yield return A(Claques[i]);
+                Fesser(cibles[i % cibles.Count], Mots[i]);
             }
-            yield return A(0.9f);
+            yield return A(DureeCapacite);
         }
 
         void Fesser(Coureur c, string mot)
@@ -53,14 +48,14 @@ namespace Plouf
             Frapper(c, 0.6f, c.transform.forward * 7f + Vector3.up * 3.5f, cri: mot, vitesseGardee: 0.7f);
         }
 
-        protected override IEnumerator DeroulerUlti(float visee)   // animation de 0,6 s, puis 5 s invisible
+        protected override IEnumerator DeroulerUlti(float visee)   // animation de 5,6 s (page 3D) : POUF à 0,42 s, revient à 5 s
         {
-            statut.RendreInvisible(dureeInvisible + 0.4f);
+            statut.RendreInvisible(Retour + 0.1f);
+            yield return A(Pouf);
             Crier("POUF !", Color.white, Ui.Violet, 1.1f);
             Effets.Pouf(Os("Corps").position);
-            yield return A(0.25f);
             Cacher(true);
-            while (Ecoule < 0.25f + dureeInvisible)
+            while (Ecoule < Retour)
             {
                 if (instance != null) instance.SetFloat("_Opacite", 0.14f + 0.06f * Mathf.Sin(Time.time * 7f));
                 yield return null;
@@ -69,6 +64,7 @@ namespace Plouf
             Effets.Pouf(Os("Corps").position);
             Crier("TADAAA !", Ui.Jaune, Ui.Violet, 1f);
             if (gelee != null) gelee.Etirer(0.5f);
+            yield return A(DureeUlti);
         }
 
         void Cacher(bool oui)
