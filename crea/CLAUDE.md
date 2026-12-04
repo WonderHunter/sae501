@@ -136,7 +136,7 @@ Chaque perso a une **capacité** (bouton B5, **recharge de 15 s**, et **pas util
 | Perso | Capacité (B5) | Ulti (B6) |
 |---|---|---|
 | Poisson-globe | se gonfle 3 s pour se défendre : invulnérable, **sans faire de dégâts** | se gonfle et lance 3 salves de 3 piquants **comme les carapaces de Mario Kart** : ils glissent sur la piste à 34 m/s (en suivant ses virages et son relief), rebondissent sur les bords, touchent le premier qui passe et durent 3,5 s ; stick tiré vers soi = vers l'arrière |
-| Crabe | son bras s'étire jusqu'au voisin le plus proche (6 m) et le pince (CRAC !) | lance sa grosse pince en boomerang : boucle de 28 m devant lui, touche tout le monde au passage, revient dans sa main à 2,2 s |
+| Crabe | ses deux pinces se referment sur le voisin le plus proche (6 m), deux fois (CRAC ! CRAC !, à 0,5 et 0,68 s, animation de 1,6 s de la page 3D) | lance sa grosse pince en boomerang : boucle de 28 m devant lui, touche tout le monde au passage, part à 0,5 s et revient dans sa main à 2,2 s (animation de 2,8 s) |
 | Huître | se referme 3 s : invulnérable | salve de 6 perles droit devant (même visée que le globe) |
 | Pieuvre | 4 claques sur les fesses : à chaque fois une tentacule s'étire jusqu'au derrière d'un voisin à 7,5 m (CLAC ! SCHLAK !) | invisible et intouchable 5 s (shader `Plouf/Fantome`, les autres seabobs la traversent) |
 | Poisson-clown | deux gifles avec la queue, aller puis retour : la queue s'étire jusqu'au visage des voisins à 6,5 m (PAF ! BAF !) | jet d'eau puissant pendant 1,9 s : ceux qui sont dedans partent en vrille et ralentissent |

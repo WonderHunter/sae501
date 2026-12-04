@@ -72,6 +72,19 @@ CONFIG = {
             "sourcil_G": "Sourcil_G", "sourcil_D": "Sourcil_D"},
         exclure=("perle_tiree_",), repos=("Touche", 0.0),
         cible=6000, minimums={"perle": 300}, unity={"Capacite": 3.5, "Ulti": 1.9}),
+    # Les bras du crabe sont des tubes mous à 4 os (bras_D_os_0..3) : pas de noms Bras_D / AvantBras_D, sinon Gelee y met
+    # ses ressorts par-dessus l'animation de la page. Pince_D (le poignet) sert au boomerang de Unity.
+    "crabe": dict(
+        racine="crabe", centre=(0, 0.42, 0), rayon=0.48, rayon_jeu=1.2, place=(0, 0, -0.55),
+        os={"crabe": "Racine", "deplacement": "Centre", "corps": "Corps", "bouche_rig": "Bouche", "yeux_rig": "Yeux",
+            "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunettes": "Lunettes",
+            "pince_D": "Epaule_D", "poignet_D": "Pince_D", "pince_D_doigt_mobile": "Doigt_D",
+            "pince_G": "Epaule_G", "poignet_G": "Pince_G", "pince_G_doigt_mobile": "Doigt_G",
+            **{f"bras_{c}_os_{k}": f"Bras{c}_{k}" for c in "GD" for k in range(4)},
+            **{f"patte_{c}{i + 1}": f"Patte{i}_{c}_haut" for c in "GD" for i in range(3)},
+            **{f"genou_{c}{i + 1}": f"Patte{i}_{c}_bas" for c in "GD" for i in range(3)}},
+        exclure=("pince_lancee",), repos=("Touche", 0.0),
+        cible=7000, minimums={}, unity={"Capacite": 1.6, "Ulti": 2.8}),
 }
 
 
@@ -158,13 +171,24 @@ def table_animations(objets):
     return table
 
 
+def remettre(pb):
+    pb.location = (0, 0, 0)
+    pb.rotation_quaternion = (1, 0, 0, 0)
+    pb.rotation_euler = (0, 0, 0)
+    pb.scale = (1, 1, 1)
+
+
 def jouer(objets, table, repos, clip):
-    """Remet tout le monde au repos, puis branche l'action du clip sur les objets qui en ont une."""
+    """Remet tout le monde au repos, puis branche l'action du clip sur les objets qui en ont une.
+    Les os importés (bras mous) repartent de leur pose de repos : un clip ne les anime pas tous."""
     for o in objets:
         ad = o.animation_data
         if ad is not None:
             ad.action = None
-        if o.name in repos:
+        if o.type == "ARMATURE":
+            for pb in o.pose.bones:
+                remettre(pb)
+        elif o.name in repos and o.name in table:
             o.matrix_basis = repos[o.name]
     for o in objets:
         d = table.get(o.name)
@@ -195,6 +219,38 @@ def plage(table, clip):
 def aller(image):
     entier = math.floor(image)
     bpy.context.scene.frame_set(int(entier), subframe=image - entier)
+
+
+def suivre_os(objets):
+    """Bras et tentacules mous de la page (maillages déformés par des os) : un vide collé à chaque os importé, pour le
+    suivre comme les pivots. Renvoie {(squelette, os): vide}, {nom du vide: son parent (vide ou squelette)} et
+    {nom du maillage: nom de son squelette}."""
+    vides, parents, peaux = {}, {}, {}
+    for o in objets:
+        for m in o.modifiers:
+            if m.type == "ARMATURE" and m.object is not None:
+                peaux[o.name] = m.object.name
+    squelettes = [o for o in objets if o.type == "ARMATURE"]
+    for arm in squelettes:
+        if arm.animation_data is not None:   # sinon l'action branchée par l'import repose les os à chaque mise à jour
+            arm.animation_data.action = None
+        for pb in arm.pose.bones:
+            remettre(pb)
+        for b in arm.data.bones:
+            v = bpy.data.objects.new(b.name, None)
+            for c in arm.users_collection:
+                c.objects.link(v)
+            v.parent, v.parent_type, v.parent_bone = arm, "BONE", b.name
+            vides[(arm.name, b.name)] = v
+    bpy.context.view_layer.update()
+    for arm in squelettes:
+        for b in arm.data.bones:
+            v = vides[(arm.name, b.name)]
+            v.matrix_world = arm.matrix_world @ b.matrix_local
+            parents[v.name] = vides[(arm.name, b.parent.name)] if b.parent else arm
+        print(f"OS IMPORTES {arm.name} : {', '.join(b.name for b in arm.data.bones)}", flush=True)
+    bpy.context.view_layer.update()
+    return vides, parents, peaux
 
 
 # ---------------------------------------------------------------------------
@@ -364,6 +420,18 @@ def traiter(nom, dossier_unity, glb):
     for n in exclues:
         bpy.data.objects.remove(bpy.data.objects[n], do_unlink=True)
     tous = [racine] + list(racine.children_recursive)
+    vides, parent_vide, peaux = suivre_os(tous)
+    for v in vides.values():   # le .glb a aussi un nœud par os : ce n'est pas la pose de nos vides
+        repos.pop(v.name, None)
+    tous = [racine] + list(racine.children_recursive)
+
+    def parent_de(o):
+        """Le parent dans la hiérarchie de la page : un objet collé à un os importé a pour parent le vide de cet os."""
+        if o.name in parent_vide:
+            return parent_vide[o.name]
+        if o.parent is not None and o.parent_type == "BONE" and (o.parent.name, o.parent_bone) in vides:
+            return vides[(o.parent.name, o.parent_bone)]
+        return o.parent
 
     # échelle et place des anciens persos : centre du corps à l'origine, même rayon
     s = cfg["rayon_jeu"] / cfg["rayon"]
@@ -379,18 +447,14 @@ def traiter(nom, dossier_unity, glb):
     # quels nœuds deviennent des os : la racine, tous les groupes, et les pièces qui ont une animation à elles
     noeuds = [o for o in tous if o is racine or o.type == "EMPTY" or o.name in table]
     nom_os = {o.name: cfg["os"].get(o.name, o.name) for o in noeuds}
-
-    def os_de(o):
-        while o is not None and o.name not in nom_os:
-            o = o.parent
-        return nom_os[o.name] if o is not None else nom_os[racine.name]
+    groupe_os = {(sq, b): nom_os[v.name] for (sq, b), v in vides.items()}   # poids des maillages à os -> os du jeu
 
     pieces = [o for o in tous if o.type == "MESH"]
     suivis = noeuds + [o for o in pieces if o.name not in nom_os]
 
     def proprietaire(o):
         while o is not None and o.name not in nom_os:
-            o = o.parent
+            o = parent_de(o)
         return o.name if o is not None else racine.name
     proprio = {o.name: proprietaire(o) for o in pieces}
     lien_pieces = {o.name: nom_os[proprio[o.name]] for o in pieces}
@@ -399,7 +463,8 @@ def traiter(nom, dossier_unity, glb):
     clip_repos, t_repos = cfg["repos"]
     jouer(tous, table, repos, clip_repos)
     pl = plage(table, clip_repos)
-    aller((pl[0] if pl else 0) + t_repos * FPS)
+    image_repos = (pl[0] if pl else 0) + t_repos * FPS
+    aller(image_repos)
     ref = {o.name: o.matrix_world.copy() for o in suivis}
 
     # les 4 clips, image par image : matrice monde de chaque nœud (et de chaque pièce)
@@ -435,7 +500,7 @@ def traiter(nom, dossier_unity, glb):
         """Les matrices de l'image de référence du nœud (et de tout ce qui lui appartient)."""
         nn = nom_noeud
         while nn not in choix:
-            parent = next((o.parent for o in noeuds if o.name == nn), None)
+            parent = next((parent_de(o) for o in noeuds if o.name == nn), None)
             if parent is None or parent.name not in nom_os:
                 return ref
             nn = parent.name
@@ -443,6 +508,19 @@ def traiter(nom, dossier_unity, glb):
         return images[c][k]
     W0 = {o.name: instant(o.name)[o.name].copy() for o in noeuds}
     monde_pieces = {o.name: instant(proprio[o.name])[o.name].copy() for o in pieces}
+    if peaux:   # maillages à os : figés dans la pose de référence comme les autres pièces, en gardant leurs poids
+        jouer(tous, table, repos, clip_repos)
+        aller(image_repos)
+        for o in pieces:
+            if o.name not in peaux:
+                continue
+            if o.data.users > 1:
+                o.data = o.data.copy()
+            bpy.ops.object.select_all(action="DESELECT")
+            o.select_set(True)
+            bpy.context.view_layer.objects.active = o
+            for m in [m for m in o.modifiers if m.type == "ARMATURE"]:
+                bpy.ops.object.modifier_apply(modifier=m.name)
     for o in tous:
         if o.animation_data is not None:
             o.animation_data.action = None
@@ -483,9 +561,9 @@ def traiter(nom, dossier_unity, glb):
     liste = []
     for o in noeuds:
         tete = W0[o.name].translation.copy()
-        p = o.parent
+        p = parent_de(o)
         while p is not None and p.name not in nom_os:
-            p = p.parent
+            p = parent_de(p)
         liste.append(AN.Os(nom_os[o.name], tete, tete + Vector((0, 0, 0.25)), nom_os[p.name] if p is not None else None))
     pos = sb.position
     liste.append(AN.Os("Seabob", pos, pos + Vector((0, 0, 0.6)), nom_os[racine.name]))
@@ -498,7 +576,15 @@ def traiter(nom, dossier_unity, glb):
     R = {b.name: b.matrix_local.copy() for b in arm.data.bones}
 
     for o in pieces:
-        AN.poids(o, lien_pieces[o.name])
+        if o.name in peaux:   # garde ses poids sur plusieurs os, renommés comme les os du jeu
+            for vg in list(o.vertex_groups):
+                nouveau = groupe_os.get((peaux[o.name], vg.name))
+                if nouveau is None:
+                    o.vertex_groups.remove(vg)
+                else:
+                    vg.name = nouveau
+        else:
+            AN.poids(o, lien_pieces[o.name])
     for o in pieces_seabob:
         AN.poids(o, AN.os_seabob(o, sb))
     bpy.ops.object.select_all(action="DESELECT")
