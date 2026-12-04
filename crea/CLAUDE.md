@@ -87,6 +87,7 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
 
 Chaque dossier de perso contient :
 - `<perso>.blend` ;
+- `<perso>_anim.blend` : le perso riggé sur son seabob, pour animer à la main (voir « Les capacités ») ;
 - `animations.png` : planche des 4 animations de jeu (voir « Les capacités ») ;
 - `<perso>_rendu.png` ;
 - `vue_face.png`, `vue_profil.png`, `vue_dos.png` ;
@@ -151,6 +152,16 @@ Chaque perso a une **capacité** (bouton B5, **recharge de 15 s**, et **pas util
 - 4 animations par perso, calculées image par image à 30 images/s : **Rouler** (boucle de 2 s), **Capacite**, **Ulti**, **Touche** (1 s). Les durées et les moments clés (`DUREES`, `TIRS_GLOBE`, `CLAQUES`, `TIRS_HUITRE`) sont recopiés dans les scripts Unity : **changer les deux ensemble**.
 - Export : `Modeles/Coureurs/<perso>.fbx` (15 000 à 18 000 triangles, perso + seabob) et les projectiles dans `Modeles/Projectiles/` (`pic`, `pince`, `perle`, `bisou`).
 - Avec `apercus`, rend 6 images par animation dans `persos/<perso>/animations/` (hors Git) ; `planche_animations.ps1` en fait `persos/<perso>/animations.png`.
+- **Clips faits main** (approche mixte choisie le 2026-11-27 : le script garde le squelette, la pose et l'export ; les clips poussés se font à la main) :
+  - `persos/<perso>/<perso>_anim.blend` est créé au premier passage d'`animer.py` : perso riggé et clips calculés nommés « Rouler (calcul) », « Ulti (calcul) »… Le script **ne le réécrit jamais** (pour rafraîchir les clips calculés, le supprimer après avoir mis de côté les clips faits main).
+  - Pour animer un clip à la main : dans l'Action Editor, renommer « Ulti (calcul) » en `Ulti` (nom exact : `Rouler`, `Capacite`, `Ulti`, `Touche`), l'animer, enregistrer. Partir du clip calculé, qui a une clé sur chaque os (Clé > Décimer pour l'alléger) : un os sans clé garde une pose quelconque, et les nageoires lâchent les poignées.
+  - Au passage suivant, `animer.py` exporte ce clip tel quel au lieu de le calculer (`CLIP Ulti : fait main`). Si sa durée diffère de `DUREES`, il affiche `ATTENTION` : recaler les scripts Unity (`Capacites/Persos/Capacite<Perso>`).
+  - Ne pas renommer les os ni toucher à la pose de repos : Unity et `Gelee` cherchent les os par leur nom. Rester à 30 images/s.
+  - **Os du seabob** (2026-11-27), enfants de `Seabob` (qui porte la coque, le nez et le siège) : `Seabob_Aileron_G/D` (aileron + anse + poignée), `Seabob_Stabilisateur_G/D`, `Seabob_Derive`, `Seabob_Jet` (tuyère + jet). Positions notées par `seabob.py` (`Seabob.os`), pièces rangées par `os_seabob()` dans `animer.py`. Les clips calculés les laissent immobiles, ils servent à animer à la main. `Gelee` ne les touche pas (elle prend ses os par nom exact). Attention : si on bouge un aileron, la nageoire qui tient sa poignée ne suit pas toute seule, il faut la recaler à la main.
+  - **Yeux** (corrigé le 2026-11-27) : `repos()` donnait une pose de repos à tous les os, donc les yeux restaient figés au lieu de suivre leur parent. Ils s'enfonçaient dans le poisson-globe gonflé et compensaient l'écrasement du corps. `repos()` exclut maintenant `Oeil_*` et `Pupille_*`, qui suivent le corps, les tiges du crabe ou le couvercle de l'huître. Les 6 `_anim.blend` ont été régénérés et les FBX réexportés.
+  - **Os collés au corps** (2026-11-27) : pics, queue, bouche (globe, clown), nez, lèvres, paupières (blobfish), tiges des yeux (crabe) et couvercle (huître) sont **enfants de `Corps`**. `ecraser()` les écrase avec lui, et l'écrasement de `Gelee.cs` (atterrissage) les entraîne aussi. Avant, seuls les yeux suivaient et les pics rentraient dans le corps. Nageoires, bras, pinces, tentacules et langue restent sous `Centre` pour tenir les poignées. Un nouvel os posé sur le corps doit avoir le parent `"Corps"`. Changer le parent d'un os change le squelette : les clips faits main d'avant ne collent plus.
+  - **Couvercle de l'huître** (2026-11-27) : **pas de ressort** dans `Gelee.cs`, il suit seulement l'animation de Blender et l'écrasement du corps. Les ressorts de `Gelee.cs` freinent la vitesse absolue, pas la vitesse par rapport au perso : en course, un membre traîne de amorti × vitesse / raideur derrière sa pose (1,1 m avec 160 / 8 à 22 m/s, 1,9 m avec 400 / 35). Sur une coque rigide de 1 m, elle traversait la coque du bas et fouettait dans les virages. Monter l'amortissement aggrave le problème.
+  - Piège : `bpy.data.libraries.load` remplace les noms par les actions dans la liste donnée à `dest.actions` : lui passer une copie.
 
 **Côté Unity (`Assets/Plouf/Scripts/Capacites/`)** :
 

@@ -191,6 +191,7 @@ class Perso:
         self.lien = {}    # nom de pièce -> nom d'os, ou ("chaine", [os], [points au repos])
         self.R = {}
         self.L = {}
+        self.parents = {}  # os -> os parent (rempli avec R et L)
 
     # --- à définir par chaque perso ---
     def definir(self, pieces):
@@ -205,7 +206,8 @@ class Perso:
         p = self.sb.position
         return [Os("Racine", O, V(0, 0, 0.6), None, False),
                 Os("Seabob", p, p + V(0, 0, 0.6), "Racine"),
-                Os("Centre", self.pivot, self.pivot + V(0, 0, 0.8), "Racine", False)]
+                Os("Centre", self.pivot, self.pivot + V(0, 0, 0.8), "Racine", False)] + \
+            [Os("Seabob_" + n, tete, queue, "Seabob") for n, (tete, queue) in self.sb.os.items()]
 
     def yeux_os(self, pieces, parent):
         """Un os par œil (le blanc) et un pour la pupille (pupille + reflet), centrés sur l'œil :
@@ -234,7 +236,8 @@ class Perso:
                 self.lien[o.name] = regle(base_nom(o.name), centre_objet(o))
 
     def repos(self):
-        return {n: M.copy() for n, M in self.R.items()}
+        # pas les yeux : sans pose à eux, appliquer() les laisse suivre leur parent (corps, tiges du crabe, couvercle)
+        return {n: M.copy() for n, M in self.R.items() if not n.startswith(("Oeil_", "Pupille_"))}
 
     def rigide(self, n, M):
         return M @ self.R[n]
@@ -278,7 +281,16 @@ class Perso:
         return cibles
 
     def ecraser(self, cibles, sx, sy, sz):
-        cibles["Corps"] = echelle(self.centre_corps, (sx, sy, sz)) @ cibles["Corps"]
+        """Écrase le corps et tout ce qui y est collé (os enfants de Corps : pics, queue, bouche, couvercle...)."""
+        S = echelle(self.centre_corps, (sx, sy, sz))
+        for n in cibles:
+            if self.sur_corps(n):
+                cibles[n] = S @ cibles[n]
+
+    def sur_corps(self, n):
+        while n is not None and n != "Corps":
+            n = self.parents.get(n)
+        return n == "Corps"
 
     # nageoires-bras (poisson-globe, poisson-clown, blobfish) : 2 os, la base et le bout
     def nageoires_os(self, pieces, nom_piece, centre):
@@ -354,8 +366,8 @@ class PoissonGlobe(Perso):
 
     def definir(self, pieces):
         liste = self.os_communs()
-        liste += [Os("Corps", O, V(0, 0, 1)), Os("Piquants", O, V(0, 0, 0.9)),
-                  Os("Bouche", V(0, -0.8, -0.19), V(0, -1.1, -0.19)), Os("Queue", V(0, 0.85, 0), V(0, 1.55, 0))]
+        liste += [Os("Corps", O, V(0, 0, 1)), Os("Piquants", O, V(0, 0, 0.9), "Corps"),
+                  Os("Bouche", V(0, -0.8, -0.19), V(0, -1.1, -0.19), "Corps"), Os("Queue", V(0, 0.85, 0), V(0, 1.55, 0), "Corps")]
         liste += self.nageoires_os(pieces, "Nageoire", O)
         liste += self.yeux_os(pieces, "Corps")
         self.lier(pieces, lambda n, c: "Piquants" if n == "Piquants" else "Bouche" if n in ("Levres", "Bouche")
@@ -412,8 +424,8 @@ class PoissonClown(Perso):
 
     def definir(self, pieces):
         liste = self.os_communs()
-        liste += [Os("Corps", V(0, 0.17, 0), V(0, 0.17, 1)), Os("Bouche", V(0, -0.78, -0.3), V(0, -1.08, -0.3)),
-                  Os("Queue", V(0, 1.25, 0), V(0, 2.1, 0))]
+        liste += [Os("Corps", V(0, 0.17, 0), V(0, 0.17, 1)), Os("Bouche", V(0, -0.78, -0.3), V(0, -1.08, -0.3), "Corps"),
+                  Os("Queue", V(0, 1.25, 0), V(0, 2.1, 0), "Corps")]
         liste += self.nageoires_os(pieces, "Nageoire", V(0, 0.17, 0))
         liste += self.yeux_os(pieces, "Corps")
         self.lier(pieces, lambda n, c: "Bouche" if n in ("Bouche", "Langue") else "Queue" if n == "Queue" else "Corps")
@@ -575,11 +587,11 @@ class Blobfish(Perso):
 
     def definir(self, pieces):
         liste = self.os_communs()
-        liste += [Os("Corps", V(0, 0, -1.15), V(0, 0, 0.25)), Os("Nez", V(0, -0.72, -0.38), V(0, -1.22, -0.85)),
-                  Os("Levres", V(0, -0.42, -0.87), V(0, -0.92, -0.87)), Os("Queue", V(0, 0.85, -0.5), V(0, 1.4, -0.5))]
+        liste += [Os("Corps", V(0, 0, -1.15), V(0, 0, 0.25)), Os("Nez", V(0, -0.72, -0.38), V(0, -1.22, -0.85), "Corps"),
+                  Os("Levres", V(0, -0.42, -0.87), V(0, -0.92, -0.87), "Corps"), Os("Queue", V(0, 0.85, -0.5), V(0, 1.4, -0.5), "Corps")]
         for cote, s in ((-1, "G"), (1, "D")):
             oeil = V(0.36 * cote, -0.68, -0.14)
-            liste.append(Os(f"Paupiere_{s}", oeil, oeil + V(0, -0.3, 0)))
+            liste.append(Os(f"Paupiere_{s}", oeil, oeil + V(0, -0.3, 0), "Corps"))
         liste += self.nageoires_os(pieces, "Nageoire", V(0, 0, -0.5))
         liste += self.yeux_os(pieces, "Corps")
 
@@ -653,7 +665,7 @@ class Crabe(Perso):
 
     def definir(self, pieces):
         liste = self.os_communs()
-        liste += [Os("Corps", V(0, 0, -1.05), V(0, 0, -0.1)), Os("Yeux", V(0, -0.5, -0.15), V(0, -0.62, 0.35)),
+        liste += [Os("Corps", V(0, 0, -1.05), V(0, 0, -0.1)), Os("Yeux", V(0, -0.5, -0.15), V(0, -0.62, 0.35), "Corps"),
                   Os("Bras_D", self.EPAULE_D, self.COUDE_D), Os("AvantBras_D", self.COUDE_D, self.POIGNET_D),
                   Os("Pince_D", self.POIGNET_D, V(1.45, -0.72, 0.95)),
                   Os("Doigt_D", V(1.36, -0.73, 0.72), V(1.3, -0.74, 1.25), "Pince_D"),
@@ -785,7 +797,7 @@ class Huitre(Perso):
     def definir(self, pieces):
         liste = self.os_communs()
         h = self.charniere
-        liste += [Os("Corps", V(0, 0, -1.3), V(0, 0, -0.8)), Os("Couvercle", h, h + V(0, -1.0, 0))]
+        liste += [Os("Corps", V(0, 0, -1.3), V(0, 0, -0.8)), Os("Couvercle", h, h + V(0, -1.0, 0), "Corps")]
         pts = [V(0, -0.78 - 0.2 * k, -0.94) for k in range(5)]
         noms = [f"Langue_{k}" for k in range(4)]
         for k, n in enumerate(noms):
@@ -823,7 +835,7 @@ class Huitre(Perso):
     def capacite(self, t):
         """Se referme : plus rien ne l'atteint."""
         f = lisse(0.0, 0.16, t) - lisse(2.7, 3.0, t)
-        serre = 0.06 * math.sin(t * 30) * entre(t, 0.16, 0.3, 2.55, 2.7)
+        serre = 0.03 * math.sin(t * 30) * entre(t, 0.16, 0.3, 2.55, 2.7)
         m = mouvement(lacet=3 * math.sin(t * 23) * f, pivot=self.pivot)
         langue = [a.lerp(b, lisse(0.0, 0.1, t) - lisse(2.75, 3.0, t)) for a, b in zip(self.tient(m), self.rentree())]
         c = self.monture(t, m, ph=self.phase(t), ferme=min(1.0, f + serre), langue=langue)
@@ -1056,7 +1068,7 @@ def apercus(arm, perso, actions, dossier):
     A.camera(scene, centre, (-0.78, -0.62, 0.32), 8.2, focale=40)
     for act in actions:
         arm.animation_data.action = act
-        debut, fin = int(act.frame_start), int(act.frame_end)
+        debut, fin = (int(x) for x in act.frame_range)
         for k in range(6):
             image = round(debut + (fin - debut) * k / 5)
             scene.frame_set(image)
@@ -1064,6 +1076,63 @@ def apercus(arm, perso, actions, dossier):
 
 
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Clips faits main : persos/<perso>/<perso>_anim.blend
+#   Créé au premier passage avec les clips calculés, nommés « Rouler (calcul) », « Ulti (calcul) »…
+#   Pour animer un clip à la main : renommer « Ulti (calcul) » en « Ulti » dans ce fichier, l'animer, enregistrer.
+#   Au passage suivant, un clip qui porte le nom exact (Rouler, Capacite, Ulti, Touche) est exporté tel quel.
+#   Le script ne réécrit jamais ce fichier (pour rafraîchir les clips calculés : le supprimer).
+# ---------------------------------------------------------------------------
+CALCUL = " (calcul)"
+
+
+def clips_faits_main(chemin, clips):
+    if not os.path.exists(chemin):
+        return {}
+    with bpy.data.libraries.load(chemin, link=False) as (source, dest):
+        noms = [n for n, *_ in clips if n in source.actions]
+        dest.actions = list(noms)  # Blender remplace les noms par les actions dans la liste donnée
+    faits = dict(zip(noms, dest.actions))
+    for n, duree, _f, _b in clips:
+        act = faits.get(n)
+        if act is None:
+            continue
+        act.use_fake_user = True
+        debut, fin = act.frame_range
+        print(f"CLIP {n} : fait main ({(fin - debut) / FPS:.2f} s)", flush=True)
+        if abs((fin - debut) / FPS - duree) > 0.5 / FPS:
+            print(f"ATTENTION {n} : {(fin - debut) / FPS:.2f} s au lieu de {duree:.2f} s, recaler les scripts Unity (Capacites)", flush=True)
+    return faits
+
+
+def sauver_atelier(chemin, actions):
+    """Copie de la scène (perso riggé + clips calculés renommés « … (calcul) ») pour animer à la main."""
+    for act in actions:
+        act.name += CALCUL
+    try:
+        bpy.ops.wm.save_as_mainfile(filepath=chemin, copy=True)
+    finally:
+        for act in actions:
+            act.name = act.name[:-len(CALCUL)]
+    print(f"ATELIER {chemin}", flush=True)
+
+
+def os_seabob(o, sb):
+    """Pièce du seabob -> son os : l'aileron porte son anse et sa poignée ; le reste (coque, nez, siège) suit l'os Seabob.
+    Les clips calculés laissent ces os immobiles : ils sont là pour animer à la main."""
+    n = base_nom(o.name)
+    s = "D" if centre_objet(o).x > sb.position.x else "G"
+    if n in ("Aileron", "Anse", "Poignee"):
+        return f"Seabob_Aileron_{s}"
+    if n == "Stabilisateur":
+        return f"Seabob_Stabilisateur_{s}"
+    if n in ("Tuyere", "Jet"):
+        return "Seabob_Jet"
+    if n == "Derive":
+        return "Seabob_Derive"
+    return "Seabob"
+
+
 def traiter(nom, dossier_unity, avec_apercus):
     bpy.ops.wm.open_mainfile(filepath=os.path.join(CREA, "persos", nom, f"{nom}.blend"))
     nettoyer_scene()
@@ -1095,11 +1164,12 @@ def traiter(nom, dossier_unity, avec_apercus):
     arm = creer_squelette(liste)
     perso.R = {b.name: b.matrix_local.copy() for b in arm.data.bones}
     perso.L = {b.name: b.length for b in arm.data.bones}
+    perso.parents = {b.name: b.parent.name if b.parent else None for b in arm.data.bones}
 
     for o in pieces:
         poids(o, perso.lien[o.name])
     for o in pieces_seabob:
-        poids(o, "Seabob")
+        poids(o, os_seabob(o, sb))
     bpy.ops.object.select_all(action="DESELECT")
     tout = pieces + pieces_seabob
     for o in tout:
@@ -1117,9 +1187,14 @@ def traiter(nom, dossier_unity, avec_apercus):
     print(f"MODELE {nom} : {len(modele.data.vertices)} sommets, {tris} triangles, {len(arm.data.bones)} os, sans poids {sans_poids}", flush=True)
 
     bpy.context.scene.render.fps, bpy.context.scene.render.fps_base = FPS, 1.0  # les .blend de l'équipe sont à 24 images/s
-    actions = [creer_clip(arm, perso, n, d, f, b) for n, d, f, b in perso.clips()]
+    chemin_anim = os.path.join(CREA, "persos", nom, f"{nom}_anim.blend")
+    faits_main = clips_faits_main(chemin_anim, perso.clips())
+    arm.animation_data_create()
+    actions = [faits_main.get(n) or creer_clip(arm, perso, n, d, f, b) for n, d, f, b in perso.clips()]
     arm.animation_data.action = actions[0]
     exporter([arm, modele], os.path.join(dossier_unity, "Coureurs", f"{nom}.fbx"), anime=True)
+    if not os.path.exists(chemin_anim):
+        sauver_atelier(chemin_anim, actions)
 
     if avec_apercus:
         materiau_apercu()
