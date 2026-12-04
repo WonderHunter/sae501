@@ -99,6 +99,7 @@ namespace Plouf
             public Transform[] os;
             public float raideur, amorti, longueurSeule;
             public bool boutRigide, prise;
+            public bool aPlat;   // ne ballotte que dans le plan horizontal du coureur (une queue de poisson : gauche-droite)
             public Vector3[] pts, vit, tetes, dirs, cibles;
             public float[] longueurs;
             public bool init;
@@ -231,7 +232,9 @@ namespace Plouf
             }
 
             // membres mous (raideur basse = ça ballotte plus)
-            Ajouter("Queue", 70f, 6f, 0.65f, false, false, "Queue");
+            Ajouter("Queue", 70f, 6f, 0.65f, true, false, "Queue");
+            // la queue ne bat que de gauche à droite, sans s'étirer (2026-12-04 : celle du poisson-clown montait et descendait)
+            if (chaines.Count > 0 && chaines[chaines.Count - 1].nom == "Queue") chaines[chaines.Count - 1].aPlat = true;
             Ajouter("Nez", 60f, 4.5f, 0.6f, false, false, "Nez");
             Ajouter("Yeux", 170f, 17f, 0.5f, false, false, "Yeux");   // tiges des yeux du crabe : raides et amorties (2026-12-04 : « remuent trop »)
             Ajouter("Levres", 120f, 6f, 0.5f, false, false, "Levres");
@@ -402,6 +405,15 @@ namespace Plouf
                     c.vit[k] += (raideur * (c.cibles[k] - c.pts[k]) - c.amorti * c.vit[k]) * h;
                     c.pts[k] += c.vit[k] * h;
                 }
+            if (c.aPlat && c.frappe == null)
+            {
+                var haut = transform.up;
+                for (int k = 0; k < n; k++)
+                {
+                    c.pts[k] = c.cibles[k] + Vector3.ProjectOnPlane(c.pts[k] - c.cibles[k], haut);
+                    c.vit[k] = Vector3.ProjectOnPlane(c.vit[k], haut);
+                }
+            }
 
             // on pose les os : chaque morceau part du bout du précédent, tourné et étiré vers son point
             var tete = c.tetes[0];
