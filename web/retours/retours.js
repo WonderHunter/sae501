@@ -9,7 +9,7 @@
     "poisson-globe": "Poisson-globe", "poisson-clown": "Poisson-clown", "pieuvre": "Pieuvre",
     "blobfish": "Blobfish", "crabe": "Crabe", "huitre": "Huître",
   };
-  const CIRCUITS = { "volcan-plouf": "Volcan Plouf", "recif-bonbon": "Récif Bonbon" };
+  const CIRCUITS = { "volcan-plouf": "Volcan Plouf", "tout-a-l-egout": "Tout à l'égout", "aquarium-englouti": "L'aquarium englouti", "recif-bonbon": "Récif Bonbon" };
 
   const form = document.getElementById("formulaire");
   const bouton = document.getElementById("envoyer");

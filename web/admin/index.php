@@ -197,8 +197,7 @@ function icone(string $nom): string
 function nom_perso(?string $code): string { return $code ? (PERSOS[$code] ?? $code) : ''; }
 function nom_circuit(?string $code): string
 {
-    $noms = CIRCUITS + ['tout-a-l-egout' => 'Tout à l\'égout'];
-    return $code ? ($noms[$code] ?? $code) : '–';
+    return $code ? (CIRCUITS[$code] ?? $code) : '–';
 }
 function avatar(?string $code, int $taille = 28): string
 {

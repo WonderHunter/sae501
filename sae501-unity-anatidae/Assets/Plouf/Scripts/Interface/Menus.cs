@@ -13,7 +13,17 @@ namespace Plouf
     {
         /// <summary>Formulaire d'avis des joueurs (site de gestion) ; le QR code des résultats y mène avec la partie jouée.</summary>
         public const string AdresseAvis = "https://gestion.sae501.lbalocchi.fr/retours/";
-        public const string CircuitAvis = "volcan-plouf";
+        /// <summary>Code du circuit joué, pour le QR code des avis et l'API des parties : le nom du JSON de la piste
+        /// avec des tirets (volcan_plouf → volcan-plouf, tout_a_l_egout, aquarium_englouti). Le site doit le connaître
+        /// (CIRCUITS dans web/api/lib.php et web/retours/retours.js), sinon il refuse la partie.</summary>
+        public static string CircuitAvis
+        {
+            get
+            {
+                var piste = Piste.Instance;
+                return piste != null && piste.fichier != null ? piste.fichier.name.Replace('_', '-') : "volcan-plouf";
+            }
+        }
 
         Canvas canevas;
         GameObject titre;

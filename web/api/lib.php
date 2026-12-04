@@ -6,7 +6,8 @@ const PERSOS = [
     'poisson-globe' => 'Poisson-globe', 'poisson-clown' => 'Poisson-clown', 'pieuvre' => 'Pieuvre',
     'blobfish' => 'Blobfish', 'crabe' => 'Crabe', 'huitre' => 'Huître',
 ];
-const CIRCUITS = ['volcan-plouf' => 'Volcan Plouf', 'recif-bonbon' => 'Récif Bonbon'];
+// codes envoyés par le jeu (nom du JSON de la piste avec des tirets, Menus.CircuitAvis dans Unity) ; copie dans retours/retours.js
+const CIRCUITS = ['volcan-plouf' => 'Volcan Plouf', 'tout-a-l-egout' => "Tout à l'égout", 'aquarium-englouti' => "L'aquarium englouti", 'recif-bonbon' => 'Récif Bonbon'];
 const REJOUER = ['oui' => 'Oui', 'peut-etre' => 'Peut-être', 'non' => 'Non'];
 const NOTES = [1 => 'Bof', 2 => 'Moyen', 3 => 'Sympa', 4 => 'Trop bien', 5 => 'Génial'];
 
