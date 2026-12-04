@@ -24,6 +24,13 @@ namespace Plouf
         Seabob seabob;
         Transform centre, corps;
         Vector3 axeOs = Vector3.up;     // axe local des os le long de leur longueur (le même pour tous les os)
+
+        // Part du chemin du coureur que les membres suivent tout de suite. Les ressorts freinent la vitesse absolue :
+        // sans ça, en course, un membre traîne de amorti × vitesse / raideur derrière sa pose (1 à 2 m) et s'étire au maximum.
+        // Avec 0,9, il ne garde que 10 % de ce retard : ça ballotte encore dans les virages et les accélérations.
+        const float SuiviMembres = 0.9f;
+        // étirement maximal d'un membre qui ballotte (en frappant, 8 : l'élastique va chercher la cible)
+        const float EtirementMax = 1.3f, EcrasementMax = 0.75f;
         bool construit;
 
         // ressorts du corps
@@ -31,6 +38,7 @@ namespace Plouf
         Vector3 penche, pencheV;         // degrés : x tangage, y lacet, z roulis
         Vector3 decale, decaleV;         // mètres
         Vector3 vitessePrec, accel, dernierePosition;
+        Vector3 deplacement;             // chemin fait par le coureur depuis l'image d'avant (les membres le suivent)
         float surprise;                  // yeux écarquillés après un choc
         float phase;
 
@@ -266,11 +274,13 @@ namespace Plouf
 
             LirePoses();
             // replacé sur la piste (téléporté) : les membres repartent de leur pose, sans s'étirer sur des mètres
-            if ((transform.position - dernierePosition).sqrMagnitude > 25f)
+            deplacement = transform.position - dernierePosition;
+            if (deplacement.sqrMagnitude > 25f)
             {
                 foreach (var c in chaines) c.init = false;
                 accel = Vector3.zero;
                 vitessePrec = seabob != null ? seabob.Corps.linearVelocity : Vector3.zero;
+                deplacement = Vector3.zero;
             }
             dernierePosition = transform.position;
             Ressorts(dt);
@@ -382,6 +392,8 @@ namespace Plouf
                 for (int k = 0; k < n; k++) { c.pts[k] = c.cibles[k]; c.vit[k] = Vector3.zero; }
                 c.init = true;
             }
+            else
+                for (int k = 0; k < n; k++) c.pts[k] += deplacement * SuiviMembres;
             int pas = dt > 0.02f ? 2 : 1;
             float h = dt / pas;
             for (int p = 0; p < pas; p++)
@@ -398,8 +410,8 @@ namespace Plouf
                 var vers = c.pts[k] - tete;
                 float lg = vers.magnitude;
                 if (lg < 1e-4f) continue;
-                var cible = c.frappe != null ? 8f : 2.2f;   // en frappant, il peut s'étirer beaucoup plus (élastique)
-                lg = Mathf.Clamp(lg, c.longueurs[k] * 0.45f, c.longueurs[k] * cible);
+                var cible = c.frappe != null ? 8f : EtirementMax;   // en frappant, il peut s'étirer beaucoup plus (élastique)
+                lg = Mathf.Clamp(lg, c.longueurs[k] * (c.frappe != null ? 0.45f : EcrasementMax), c.longueurs[k] * cible);
                 var dir = vers / vers.magnitude;
                 var os = c.os[k];
                 os.SetPositionAndRotation(tete, Quaternion.FromToRotation(c.dirs[k], dir) * os.rotation);
