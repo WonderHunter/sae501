@@ -114,12 +114,12 @@ CONFIG = {
             "nageoire_pelvienne_G": "Pelvienne_G", "nageoire_pelvienne_D": "Pelvienne_D",
             **{f"flex_os_{k}": f"Flex_{k}" for k in range(6)}},
         # la queue pointe vers l'arrière (membres) : Gelee la fait battre de gauche à droite autour de son attache ;
-        # les nageoires sont fines (deux faces très proches) : trop allégées, leurs faces se croisaient et on voyait au travers
+        # les nageoires sont fines (deux grandes faces plates très proches) : l'allègement les perçait (il retirait d'abord
+        # leurs faces plates, on voyait au travers). La version jeu de la page les fait déjà légères : on n'y touche pas.
         exclure=("jet_eau", "gouttes"), repos=("Touche", 0.0), membres=("Queue",),
         cible=7000, unity={"Capacite": 1.5, "Ulti": 2.2},
-        minimums={"queue_geo": 1600, "nageoire_dorsale_geo": 1400, "nageoire_anale_geo": 600,
-                  "nageoire_pectorale_G_geo": 500, "nageoire_pectorale_D_geo": 500,
-                  "nageoire_pelvienne_G_geo": 300, "nageoire_pelvienne_D_geo": 300}),
+        minimums={n: 10 ** 6 for n in ("queue_geo", "nageoire_dorsale_geo", "nageoire_anale_geo", "nageoire_pectorale_G_geo",
+                                       "nageoire_pectorale_D_geo", "nageoire_pelvienne_G_geo", "nageoire_pelvienne_D_geo")}),
 }
 
 
