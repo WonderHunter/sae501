@@ -86,6 +86,17 @@ CONFIG = {
             **{f"genou_{c}{i + 1}": f"Patte{i}_{c}_bas" for c in "GD" for i in range(3)}},
         exclure=("pince_lancee",), repos=("Touche", 0.0), membres=("Patte", "Bras"),
         cible=7000, minimums={}, unity={"Capacite": 1.6, "Ulti": 2.8}),
+    # 8 tentacules molles à 9 os (tentacule_<n>_os_<k>), avec leurs ventouses sur les mêmes os. Pas de noms
+    # Tentacule<i>_<k> : Gelee y mettrait ses ressorts (et ses frappes) par-dessus l'animation de la page.
+    # L'encre de l'ulti est retirée (Unity fait son nuage), la transparence de l'ulti aussi (Unity a son shader fantôme).
+    "pieuvre": dict(
+        racine="pieuvre", centre=(0, 0.8, 0), rayon=0.36, rayon_jeu=0.95, place=(0, 0.12, 0.3),
+        os={"pieuvre": "Racine", "deplacement": "Centre", "corps": "Corps", "bonnet_rig": "Bonnet", "bouche_rig": "Bouche",
+            "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
+            **{f"tentacule_{n}": f"Tentacule{n}" for n in range(1, 9)},
+            **{f"tentacule_{n}_os_{k}": f"Tentacule{n}_os{k}" for n in range(1, 9) for k in range(9)}},
+        exclure=("encre",), repos=("Touche", 0.0), membres=("Tentacule",),
+        cible=9000, minimums={}, unity={"Capacite": 2.6, "Ulti": 5.6}),
 }
 
 

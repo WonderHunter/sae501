@@ -138,7 +138,7 @@ Chaque perso a une **capacité** (bouton B5, **recharge de 15 s**, et **pas util
 | Poisson-globe | se gonfle 3 s pour se défendre : invulnérable, **sans faire de dégâts** | se gonfle et lance 3 salves de 3 piquants **comme les carapaces de Mario Kart** : ils glissent sur la piste à 34 m/s (en suivant ses virages et son relief), rebondissent sur les bords, touchent le premier qui passe et durent 3,5 s ; stick tiré vers soi = vers l'arrière |
 | Crabe | ses deux pinces se referment sur le voisin le plus proche (6 m), deux fois (CRAC ! CRAC !, à 0,5 et 0,68 s, animation de 1,6 s de la page 3D) | lance sa grosse pince en boomerang : boucle de 28 m devant lui, touche tout le monde au passage, part à 0,5 s et revient dans sa main à 2,2 s (animation de 2,8 s) |
 | Huître | se referme 3 s : invulnérable | salve de 6 perles droit devant (même visée que le globe) |
-| Pieuvre | 4 claques sur les fesses : à chaque fois une tentacule s'étire jusqu'au derrière d'un voisin à 7,5 m (CLAC ! SCHLAK !) | invisible et intouchable 5 s (shader `Plouf/Fantome`, les autres seabobs la traversent) |
+| Pieuvre | 4 claques sur les fesses des voisins à 7,5 m, à droite puis à gauche (CLAC ! SCHLAK !, à 0,62 / 1,12 / 1,62 / 2,12 s, animation de 2,6 s de la page 3D) | POUF à 0,42 s, puis invisible et intouchable jusqu'à 5 s (shader `Plouf/Fantome`, les autres seabobs la traversent ; animation de 5,6 s) |
 | Poisson-clown | deux gifles avec la queue, aller puis retour : la queue s'étire jusqu'au visage des voisins à 6,5 m (PAF ! BAF !) | jet d'eau puissant pendant 1,9 s : ceux qui sont dedans partent en vrille et ralentissent |
 | Blobfish | se recroqueville en boule 3 s : invulnérable | « gros smack » : un bisou baveux à tête chercheuse qui colle l'adversaire sur place 2,5 s |
 
