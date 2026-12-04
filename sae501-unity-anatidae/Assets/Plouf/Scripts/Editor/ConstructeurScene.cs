@@ -30,6 +30,7 @@ namespace Plouf.Editeur
         {
             new Circuit { fichier = "volcan_plouf", titre = "Volcan Plouf", scene = "Course_VolcanPlouf" },
             new Circuit { fichier = "tout_a_l_egout", titre = "Tout à l'égout", scene = "Course_ToutALEgout" },
+            new Circuit { fichier = "aquarium_englouti", titre = "L'aquarium englouti", scene = "Course_Aquarium" },
         };
 
         public static string CheminScene => Circuits[0].Chemin;
@@ -89,6 +90,8 @@ namespace Plouf.Editeur
             });
             var matSol = Materiau("Sol", "Plouf/CouleursSommets", m => m.SetFloat("_Brillance", 0.08f));
             var matEau = Materiau("Eau", "Plouf/Eau", null);
+            // vitres et tunnels de verre (L'aquarium englouti) : teinte et opacité dans les sommets
+            var matVerre = Materiau("Verre", "Plouf/Verre", null);
             // eaux de Tout à l'égout : vues d'en dessous, verte dans les égouts, bleu bloc WC dans la cuvette
             var matEauEgout = Materiau("EauEgout", "Plouf/Eau", m =>
             {
@@ -159,8 +162,21 @@ namespace Plouf.Editeur
                 rendu.shadowCastingMode = ShadowCastingMode.Off;
                 bool eau = nom == "Eau" || nom == "Ocean" || nom.StartsWith("Eau ");
                 bool sol = nom == "Terrain" || nom == "Fond lointain";
+                bool verre = nom.StartsWith("Verre");
+                // les animaux de l'aquarium (un objet chacun, origine au centre) : ils ondulent sur place
+                bool nageur = nom.StartsWith("Baleine") || nom.StartsWith("Requin") || nom.StartsWith("Tortue");
                 rendu.sharedMaterial = nom == "Eau egout" ? matEauEgout : nom == "Eau cuvette" ? matEauCuvette
-                    : eau ? matEau : sol ? matSol : matModeles;
+                    : eau ? matEau : verre ? matVerre : sol ? matSol : matModeles;
+                if (verre)
+                {
+                    rendu.receiveShadows = false;
+                    continue;
+                }
+                if (nageur)
+                {
+                    rendu.gameObject.AddComponent<Nageur>();
+                    continue;
+                }
                 if (eau)
                 {
                     rendu.shadowCastingMode = ShadowCastingMode.Off;

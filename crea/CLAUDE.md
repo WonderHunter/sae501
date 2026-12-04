@@ -269,7 +269,7 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
 
 ## Le niveau « Tout à l'égout » (`niveaux/tout-a-l-egout/`)
 
-- Demandé le 2026-12-03, d'après un **tracé fait à l'élastique** par l'utilisateur (`Tracé/IMG_9645.jpg` dans le dossier `sae501/`, hors Git : la 2e photo) : « un truc dans les toilettes avec des égouts », le tracé se croise, donc **on passe dans les toilettes et on en ressort**. Les 2 autres photos de `Tracé/` n'ont pas encore de niveau (idée en l'air : un aquarium avec des tuyaux).
+- Demandé le 2026-12-03, d'après un **tracé fait à l'élastique** par l'utilisateur (`Tracé/IMG_9645.jpg` dans le dossier `sae501/`, hors Git : la 2e photo) : « un truc dans les toilettes avec des égouts », le tracé se croise, donc **on passe dans les toilettes et on en ressort**. La 3e photo est devenue « L'aquarium englouti ».
 - Le nom est une **proposition, pas encore validée**.
 - **Le circuit** : une boucle de **667 m**, 3 tours, 6 coureurs, piste de 16 m. Un tour prend environ 30 s aux IA. Le tracé de la photo est relevé point par point (`TRACE_PX`, 0,16 m par pixel, centre de la cuvette = origine), puis lissé pour que les virages restent assez larges pour les tuyaux.
 - **Les zones, dans l'ordre du tour** :
@@ -305,6 +305,40 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   - `ConstructeurScene` : MeshCollider sur « Collision », matériaux `EauEgout` et `EauCuvette`, lumière d'intérieur ;
   - **choix du circuit sur l'écran titre** : stick gauche / droite (au clavier J1 : Q / D) charge la scène précédente ou suivante du build.
 - **Testé en Play mode le 2026-12-03** : les 6 IA font les tours en 29 à 30 s sans jamais être replacées (pas de coincement dans les tuyaux ni la cuvette) ; le changement de circuit sur l'écran titre marche ; aucune erreur à part celles d'Anatidae (scores, `BackToMenu`). L'eau de la cuvette était délavée par la porcelaine blanche : elle est maintenant plus opaque (`COULEURS_EAU`) avec un reflet bleu.
+
+## Le niveau « L'aquarium englouti » (`niveaux/aquarium-englouti/`)
+
+- Demandé le 2026-12-03, d'après le 3e **tracé fait à l'élastique** (`Tracé/IMG_9646.jpg`, hors Git). C'est un **grand aquarium public qu'on visite** (pas un aquarium de salon : ce premier essai a été abandonné). L'utilisateur voulait **un mélange** : un coup on nage **dans les bassins**, un coup dans les **tunnels de verre des visiteurs, inondés**, avec requins, tortues, poissons et baleine.
+- **Le décor s'inspire de photos de vrais aquariums** (montrées le 2026-12-04) : un **hall dans le noir** devant des **vitres géantes qui brillent en bleu**, des visiteurs en ombres chinoises, des **tunnels en arc avec des arceaux noirs**, des murets en tôle et un sol sombre. Un premier décor en couleurs bonbon (carrelage en damier, piliers violets) a été refusé.
+- Le nom est une **proposition, pas encore validée**.
+- **Le circuit** : une boucle de **626 m**, piste de 16 m ; virages de 10 m au plus serré. Le tracé de la photo est relevé point par point (`TRACE_PX`, 0,16 m par pixel), avec quelques retouches pour que les tunnels ne se touchent pas (axes à 16,6 m au plus près).
+- **Les zones, dans l'ordre du tour** :
+  1. **départ** dans le **bassin de la baleine** (fond z = 0, eau à 24) : sable, pitons de rocaille, laminaires, bancs de poissons argentés, une baleine de 30 m ;
+  2. **le tunnel des requins** (tunnel de verre inondé) : il traverse le bassin des requins et monte en spirale autour d'une colonne de rochers et de coraux, jusqu'à z 22 ;
+  3. **le lagon des tortues**, à l'étage, sous une **verrière** (fond 19,5, eau 27,5) : on nage à la surface, avec des bouées, un îlot avec un palmier et le cerceau du grand saut ;
+  4. **le tunnel du récif** : il redescend à travers le bassin des poissons tropicaux (coraux, anémones, méduses) jusqu'au bassin de la baleine.
+- **La baleine souffle** : toutes les 24 s, pendant 4,5 s, un courant de 9 m/s pousse dans la boucle du bassin de la baleine, et les joueurs voient « LA BALEINE SOUFFLE ! ». Dans les deux tunnels, un tapis roulant d'eau pousse à 3 m/s.
+- **Le hall des visiteurs** (au sec, on ne le voit qu'à travers les vitres) : environ 65 visiteurs debout devant les vitres (certains prennent une photo avec leur téléphone, des enfants montrent du doigt), des gradins avec du monde assis devant la grande vitre de la baleine, des bancs, l'accueil et la boutique dans les coins, des panneaux lumineux au-dessus de chaque bassin, un plafond noir avec des petits spots. Au-dessus de chaque vitre, un grand mur noir monte jusqu'au plafond (béton clair autour du lagon, qui est au soleil).
+- **Les images** :
+
+  | Image | Ce qu'elle montre |
+  |---|---|
+  | `plan.png` | le circuit vu du dessus (plafond caché) |
+  | `vue_aerienne.png` | tout le bâtiment de haut, sans le toit |
+  | `vue_vitre.png` | depuis les gradins du hall : la grande vitre de la baleine (comme sur la photo de référence) |
+  | `vue_dedans.png` | dans le bassin de la baleine, vers la vitre et les visiteurs |
+  | `vue_depart.png` | le peloton au départ, à la sortie du tunnel du récif |
+  | `vue_requins.png` | dans le tunnel des requins |
+  | `vue_tortues.png` | le lagon sous la verrière |
+  | `vue_recif.png` | dans le tunnel du récif, avec les méduses |
+
+- **Comment c'est fait** (`outils/niveau_aquarium.py`) :
+  - Chaque bassin « possède » des morceaux de piste (`Plan` : début, fin, portée, avance). Une carte de champs, découpée en carrés (marching squares), dit à qui appartient chaque point. Les murs (socle, vitre, montants, collision) suivent les frontières entre bassins et entre un bassin et le hall. Ils sont percés là où passent les tunnels, avec un collier autour.
+  - Les tunnels sont des anneaux autour de l'axe de la piste : sol jusqu'à 40° du fond, muret en tôle jusqu'à 60°, verre au-dessus. Arceaux noirs tous les 3,5 m, lignes de lumière au pied et en haut des murets, flèches au sol. Les objets transparents (eaux et verres) passent par la couleur des sommets, sans `preparer` (sinon `cuire()` supprime les faces trop transparentes).
+  - Les animaux (baleine, requins, tortues) sont des objets séparés, avec l'origine au centre de l'animal. Dans Unity, `Effets/Nageur.cs` les fait onduler sur place.
+  - Pour les rendus seulement : le toit et les murs du bâtiment font de l'ombre, des projecteurs éclairent chaque bassin d'en haut, l'eau est un volume qui brille un peu, un ciel bleu est posé au-dessus de la verrière.
+- **Côté Unity** : le circuit est le 3e de `ConstructeurScene.Circuits` (scène `Course_Aquarium`). Les objets « Verre … » prennent le matériau `Verre` (shader `Plouf/Verre`), et les animaux reçoivent `Nageur`. `ChasseDonnees` a un champ `annonce` (« CHASSE D'EAU ! » par défaut). Scène construite le 2026-12-04 dans l'éditeur ouvert (`unity command script eval`, en appelant `Construire` sur ce seul circuit).
+- **Pas encore testé en Play mode** : il faut vérifier que les IA font leurs tours sans être replacées (spirale du tunnel des requins, lagon).
 
 ## Le prototype Unity (`../sae501-unity-anatidae/`)
 
@@ -530,7 +564,7 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
    - valider le niveau Récif Bonbon et son nom ;
    - valider le niveau Volcan Plouf et son nom ;
    - valider le niveau Tout à l'égout et son nom ;
-   - le 3e tracé (`sae501/Tracé/IMG_9646.jpg`) sera un **grand aquarium public qu'on visite** (pas un aquarium de salon : un premier essai dans ce sens a été abandonné le 2026-12-03, le brouillon `crea/outils/niveau_aquarium.py` n'est pas dans Git) ; à préciser avec l'utilisateur : où on court (dans les bassins ou dans les couloirs), tunnel de verre, salles à montrer.
+   - valider le niveau L'aquarium englouti (décor refait le 2026-12-04 d'après des photos de vrais aquariums) et son nom ; le tester en Play mode.
 2. Le **prototype Unity** de Volcan Plouf tourne et il est **en ligne** sur `gestion.sae501.lbalocchi.fr/jeu/` (voir « Mettre le jeu en ligne ») ; à faire tester par l'équipe. Il reste à :
    - jouer une course entière sur la version en ligne : à l'arrivée, les QR codes doivent s'afficher et la partie doit apparaître dans `/admin/` ;
    - envoyer un vrai avis depuis un téléphone (il doit arriver sur Discord) et se connecter à `/admin/` ;

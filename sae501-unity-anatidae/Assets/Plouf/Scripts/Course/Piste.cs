@@ -13,7 +13,7 @@ namespace Plouf
     [Serializable] public class CourantDonnees { public float debut, fin, force; public bool chasse; }
     /// <summary>Brume d'un milieu (égouts, tuyau, cuvette) : sous l'eau et au-dessus.</summary>
     [Serializable] public class AmbianceDonnees { public string nom, eau, air; public float densite, densite_air; }
-    [Serializable] public class ChasseDonnees { public float periode, duree; }
+    [Serializable] public class ChasseDonnees { public float periode, duree; public string annonce; }
 
     [Serializable]
     public class DonneesPiste
@@ -210,7 +210,12 @@ namespace Plouf
             // la chasse d'eau part : on prévient les joueurs
             bool chasse = ChasseEnCours;
             if (chasse && !chasseAvant && Course.Instance != null && Course.Instance.coureurs != null)
-                foreach (var c in Course.Instance.coureurs) Course.Instance.Annoncer(c, "CHASSE D'EAU !");
+            {
+                // le texte vient du JSON (« LA BALEINE SOUFFLE ! » dans l'aquarium), « CHASSE D'EAU ! » par défaut
+                string annonce = Donnees != null && Donnees.chasse != null && !string.IsNullOrEmpty(Donnees.chasse.annonce)
+                    ? Donnees.chasse.annonce : "CHASSE D'EAU !";
+                foreach (var c in Course.Instance.coureurs) Course.Instance.Annoncer(c, annonce);
+            }
             chasseAvant = chasse;
         }
 
