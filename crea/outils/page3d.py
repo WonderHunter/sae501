@@ -1,0 +1,500 @@
+# Persos de la page « Personnages 3D » (three.js) -> FBX du jeu, avec LEURS animations.
+#   blender -b -P outils/page3d.py -- <perso> <dossier Modeles du projet Unity> [chemin du .glb]
+#
+# Le .glb vient du bouton « Télécharger GLB » de la page (choisir le perso, puis le bouton) ; par défaut le script
+# le cherche dans crea/persos/<perso>/ (<perso>.glb, ou le nom donné par la page, par ex. poisson_globe.glb).
+#
+# Ce que fait le script :
+#   1. importe le .glb : les pièces du perso, leurs pivots (groupes three.js) et les 4 animations de la page ;
+#   2. le met à l'échelle et à la place des anciens persos (centre du corps à l'origine, avant = -Y), sur son seabob ;
+#   3. cuit les couleurs dans les sommets (textures de la page comprises), retire les pièces transparentes, allège ;
+#   4. un os par pivot animé, renommé comme l'attendent Unity et Gelee (Centre, Corps, Queue, Nageoire_G, Oeil_G...) ;
+#   5. recopie chaque animation de la page image par image sur ces os (30 images/s) ;
+#   6. exporte <Modeles>/Coureurs/<perso>.fbx (un seul maillage, un seul matériau, squelette + Rouler / Capacite / Ulti / Touche).
+#
+# Les persos de la page ne tiennent pas les poignées du seabob : leurs animations sont gardées telles quelles.
+import json
+import math
+import os
+import struct
+import sys
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ICI)
+import animer as AN  # noqa: E402  (squelette, poids, export, os du seabob)
+import atelier as A  # noqa: E402
+import export_unity as E  # noqa: E402
+import seabob as S  # noqa: E402
+
+CREA = os.path.dirname(ICI)
+FPS = AN.FPS
+CLIPS = ["Rouler", "Capacite", "Ulti", "Touche"]
+BOUCLE = {"Rouler"}
+CIBLE_SEABOB = 800   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 3 000 à 4 000)
+
+# Réglages par perso. Coordonnées de la page (three.js : y vers le haut, avant = +z).
+#   racine  : nom du nœud racine du perso dans la page
+#   centre  : centre du corps dans la page ; rayon : son rayon -> mis à l'échelle de l'ancien perso (rayon_jeu)
+#   os      : pivots de la page -> noms d'os du jeu (Unity / Gelee les cherchent par leur nom) ; les autres gardent leur nom
+#   exclure : pièces retirées (projectiles et effets que Unity fait lui-même)
+#   repos   : (clip, instant) où le perso est au repos : c'est la pose de référence du squelette
+#   cible   : triangles visés pour le perso ; minimums : pièces qui gardent au moins ce nombre de triangles
+CONFIG = {
+    "poisson-globe": dict(
+        racine="poisson_globe", centre=(0, 0.5, 0), rayon=0.42, rayon_jeu=1.0,
+        os={"poisson_globe": "Racine", "deplacement": "Centre", "gonflable": "Corps", "bouche_rig": "Bouche", "queue": "Queue",
+            "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D", "oeil_G": "Oeil_G", "oeil_D": "Oeil_D",
+            "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunette_G": "Lunette_G", "lunette_D": "Lunette_D"},
+        exclure=("piquant_tire_", "bouclier"), repos=("Touche", 0.0),
+        cible=2600, minimums={"epines": 900}),
+}
+
+
+# ---------------------------------------------------------------------------
+# Lecture du .glb : la pose de repos de chaque nœud (celle de la page, pas une image d'animation)
+# ---------------------------------------------------------------------------
+def poses_repos(chemin):
+    """nom de nœud -> matrix_basis Blender (axes convertis comme l'importeur glTF : (x, y, z) -> (x, -z, y))."""
+    with open(chemin, "rb") as f:
+        f.read(12)
+        longueur, _type = struct.unpack("<II", f.read(8))
+        doc = json.loads(f.read(longueur).decode("utf-8"))
+    res = {}
+    for n in doc.get("nodes", []):
+        if "name" not in n:
+            continue
+        if "matrix" in n:
+            m = Matrix([n["matrix"][i::4] for i in range(4)])
+            t, q, s = m.decompose()
+            t, q, s = (t.x, t.y, t.z), (q.x, q.y, q.z, q.w), (s.x, s.y, s.z)
+        else:
+            t, q, s = n.get("translation", (0, 0, 0)), n.get("rotation", (0, 0, 0, 1)), n.get("scale", (1, 1, 1))
+        loc = Vector((t[0], -t[2], t[1]))
+        rot = Quaternion((q[3], q[0], -q[2], q[1]))
+        sca = Vector((s[0], s[2], s[1]))
+        res[n["name"]] = Matrix.LocRotScale(loc, rot, sca)
+    return res
+
+
+def trouver_glb(nom, cfg):
+    dossier = os.path.join(CREA, "persos", nom)
+    for f in (f"{nom}.glb", f"{cfg['racine']}.glb", f"{nom}_page3d.glb"):
+        if os.path.exists(os.path.join(dossier, f)):
+            return os.path.join(dossier, f)
+    raise SystemExit(f"Pas de .glb pour {nom} dans {dossier} : le télécharger depuis la page Personnages 3D")
+
+
+# ---------------------------------------------------------------------------
+# Animations importées : quelle action (et quel emplacement) joue quel clip, pour chaque objet
+# ---------------------------------------------------------------------------
+def clip_de(*noms):
+    for c in CLIPS:
+        for n in noms:
+            if n and (n == c or n.startswith(c + "_") or n.startswith(c + ".") or n.startswith(c + "|")):
+                return c
+    return None
+
+
+def table_animations(objets):
+    table = {}
+    for o in objets:
+        ad = o.animation_data
+        if ad is None:
+            continue
+        d = {}
+        for piste in ad.nla_tracks:
+            for bande in piste.strips:
+                if bande.action is not None:
+                    c = clip_de(piste.name, bande.name, bande.action.name)
+                    if c:
+                        d[c] = (bande.action, getattr(bande, "action_slot", None))
+        if ad.action is not None:
+            c = clip_de(ad.action.name)
+            if c and c not in d:
+                d[c] = (ad.action, getattr(ad, "action_slot", None))
+        if d:
+            table[o.name] = d
+    return table
+
+
+def jouer(objets, table, repos, clip):
+    """Remet tout le monde au repos, puis branche l'action du clip sur les objets qui en ont une."""
+    for o in objets:
+        ad = o.animation_data
+        if ad is not None:
+            ad.action = None
+        if o.name in repos:
+            o.matrix_basis = repos[o.name]
+    for o in objets:
+        d = table.get(o.name)
+        if not d or clip not in d:
+            continue
+        action, slot = d[clip]
+        ad = o.animation_data_create()
+        ad.action = action
+        if slot is not None:
+            try:
+                ad.action_slot = slot
+            except Exception:
+                pass
+
+
+def plage(table, clip):
+    debuts, fins = [], []
+    for d in table.values():
+        if clip in d:
+            a, b = d[clip][0].frame_range
+            debuts.append(a)
+            fins.append(b)
+    if not debuts:
+        return None
+    return min(debuts), max(fins)
+
+
+def aller(image):
+    entier = math.floor(image)
+    bpy.context.scene.frame_set(int(entier), subframe=image - entier)
+
+
+# ---------------------------------------------------------------------------
+# Couleurs : textures, couleurs de sommets et couleurs unies de la page -> attribut "Col" (comme export_unity.cuire)
+# ---------------------------------------------------------------------------
+def lineaire(c):
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def remonter(entree, types, profondeur=6):
+    """Premier nœud d'un des types donnés en amont d'une entrée (en traversant mélanges et multiplications)."""
+    if not entree.is_linked or profondeur == 0:
+        return None
+    n = entree.links[0].from_node
+    if n.bl_idname in types:
+        return n
+    for e in n.inputs:
+        r = remonter(e, types, profondeur - 1)
+        if r is not None:
+            return r
+    return None
+
+
+def infos_materiau(m):
+    """(type, données, couleur unie linéaire, émission 0..1, transparent ?)"""
+    if m is None or not m.use_nodes:
+        return ("uni", None, np.array((0.8, 0.8, 0.8)), 0.0, False)
+    p = next((n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
+    if p is None:
+        return ("uni", None, np.array((0.8, 0.8, 0.8)), 0.0, False)
+    alpha = p.inputs["Alpha"]
+    transparent = (not alpha.is_linked) and alpha.default_value < 0.4
+    em = p.inputs["Emission Color"].default_value
+    force = p.inputs["Emission Strength"].default_value if not p.inputs["Emission Strength"].is_linked else 0.0
+    emission = float(min(1.0, (0.2126 * em[0] + 0.7152 * em[1] + 0.0722 * em[2]) * force / 4.0)) if not p.inputs["Emission Color"].is_linked else 0.0
+    base = p.inputs["Base Color"]
+    facteur = np.array(base.default_value[:3])
+    img = remonter(base, {"ShaderNodeTexImage"})
+    if img is not None and img.image is not None:
+        return ("image", img.image, facteur if not base.is_linked else np.ones(3), emission, transparent)
+    attr = remonter(base, {"ShaderNodeVertexColor", "ShaderNodeAttribute"})
+    if attr is not None:
+        return ("sommets", None, np.ones(3), emission, transparent)
+    return ("uni", None, facteur, emission, transparent)
+
+
+def cuire_page(o):
+    me = o.data
+    infos = [infos_materiau(m) for m in me.materials] or [("uni", None, np.array((0.8, 0.8, 0.8)), 0.0, False)]
+    a_retirer = [p.index for p in me.polygons if infos[min(p.material_index, len(infos) - 1)][4]]
+    if a_retirer:
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.faces[i] for i in a_retirer], context="FACES")
+        bm.to_mesh(me)
+        bm.free()
+    nb = len(me.loops)
+    if nb == 0:
+        return
+    couleurs = np.zeros((nb, 4))
+    mat_boucle = np.zeros(nb, dtype=int)
+    for p in me.polygons:
+        mat_boucle[p.loop_start:p.loop_start + p.loop_total] = min(p.material_index, len(infos) - 1)
+    uv = None
+    if me.uv_layers.active is not None:
+        uv = np.zeros(nb * 2)
+        me.uv_layers.active.data.foreach_get("uv", uv)
+        uv = uv.reshape(nb, 2)
+    sommets = None
+    attr = next((a for a in me.color_attributes if a.name != "Col"), None)
+    if attr is not None:
+        brut = np.zeros(len(attr.data) * 4)
+        attr.data.foreach_get("color", brut)
+        brut = brut.reshape(-1, 4)[:, :3]
+        if attr.domain == "CORNER":
+            sommets = brut
+        else:
+            vi = np.zeros(nb, dtype=int)
+            me.loops.foreach_get("vertex_index", vi)
+            sommets = brut[vi]
+        # (les couleurs d'attribut sont déjà en linéaire, octets compris)
+    images = {}
+    for k, (genre, donnees, facteur, emission, _t) in enumerate(infos):
+        sel = mat_boucle == k
+        if not sel.any():
+            continue
+        if genre == "image" and uv is not None:
+            if donnees.name not in images:
+                w, h = donnees.size
+                px = np.array(donnees.pixels[:]).reshape(h, w, 4)[:, :, :3]
+                if donnees.colorspace_settings.name.lower().startswith("srgb"):
+                    px = lineaire(px)
+                images[donnees.name] = px
+            px = images[donnees.name]
+            h, w = px.shape[:2]
+            x = (np.mod(uv[sel, 0], 1.0) * w).astype(int) % w
+            y = (np.mod(uv[sel, 1], 1.0) * h).astype(int) % h
+            couleurs[sel, :3] = px[y, x] * facteur
+        elif genre == "sommets" and sommets is not None:
+            couleurs[sel, :3] = sommets[sel] * facteur
+        else:
+            couleurs[sel, :3] = facteur
+        couleurs[sel, 3] = emission
+    for a in list(me.color_attributes):
+        me.color_attributes.remove(a)
+    col = me.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+    col.data.foreach_set("color", couleurs.ravel())
+
+
+def alleger(objets, cible, minimum=40, minimums=None):
+    """Decimate (collapse) objet par objet : les couleurs des coins suivent ; les petites pièces gardent leur forme."""
+    minimums = minimums or {}
+    total = E.triangles(objets)
+    if total <= cible:
+        return
+    r = cible / total
+    for o in objets:
+        n = E.triangles([o])
+        mini = minimums.get(o.name.split(".")[0], minimum)
+        ratio = min(1.0, max(r, mini / max(n, 1)))
+        if ratio >= 0.999:
+            continue
+        mod = o.modifiers.new("Alleger", "DECIMATE")
+        mod.ratio = ratio
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+# ---------------------------------------------------------------------------
+def traiter(nom, dossier_unity, glb):
+    cfg = CONFIG[nom]
+    bpy.ops.wm.read_homefile(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps, scene.render.fps_base = FPS, 1.0   # avant l'import : les clés tombent sur les images à 30 /s
+    bpy.ops.import_scene.gltf(filepath=glb)
+    repos = poses_repos(glb)
+
+    racine = bpy.data.objects.get(cfg["racine"])
+    if racine is None:
+        raise SystemExit(f"Nœud racine {cfg['racine']} introuvable dans {glb}")
+    tous = [racine] + list(racine.children_recursive)
+    table = table_animations(tous)
+    print("ANIMATIONS", {n: sorted(d) for n, d in table.items()}, flush=True)
+    for o in tous:   # les pistes NLA de l'import ne servent plus : on branche les actions nous-mêmes
+        if o.animation_data is not None:
+            for piste in list(o.animation_data.nla_tracks):
+                o.animation_data.nla_tracks.remove(piste)
+
+    # pièces retirées (avec leurs enfants)
+    exclues = set()
+    for o in tous:
+        if o.name.startswith(cfg["exclure"]):
+            exclues |= {o.name} | {c.name for c in o.children_recursive}
+    for n in exclues:
+        bpy.data.objects.remove(bpy.data.objects[n], do_unlink=True)
+    tous = [racine] + list(racine.children_recursive)
+
+    # échelle et place des anciens persos : centre du corps à l'origine, même rayon
+    s = cfg["rayon_jeu"] / cfg["rayon"]
+    cx, cy, cz = cfg["centre"]
+    porteur = bpy.data.objects.new("Page3D", None)
+    scene.collection.objects.link(porteur)
+    porteur.matrix_world = Matrix.Scale(s, 4) @ Matrix.Translation(Vector((-cx, cz, -cy)))
+    racine.parent = porteur
+    racine.matrix_parent_inverse = Matrix.Identity(4)
+    if racine.name in repos:
+        racine.matrix_basis = repos[racine.name]
+
+    # quels nœuds deviennent des os : la racine, tous les groupes, et les pièces qui ont une animation à elles
+    noeuds = [o for o in tous if o is racine or o.type == "EMPTY" or o.name in table]
+    nom_os = {o.name: cfg["os"].get(o.name, o.name) for o in noeuds}
+
+    def os_de(o):
+        while o is not None and o.name not in nom_os:
+            o = o.parent
+        return nom_os[o.name] if o is not None else nom_os[racine.name]
+
+    # pose de référence
+    clip_repos, t_repos = cfg["repos"]
+    jouer(tous, table, repos, clip_repos)
+    pl = plage(table, clip_repos)
+    aller((pl[0] if pl else 0) + t_repos * FPS)
+    W0 = {o.name: o.matrix_world.copy() for o in noeuds}
+    pieces = [o for o in tous if o.type == "MESH"]
+    monde_pieces = {o.name: o.matrix_world.copy() for o in pieces}
+    lien_pieces = {o.name: os_de(o if o.name in nom_os else o.parent) for o in pieces}
+
+    # les 4 clips, image par image : matrice monde de chaque nœud
+    images = {}
+    for clip in CLIPS:
+        pl = plage(table, clip)
+        if pl is None:
+            print(f"ATTENTION : pas d'animation {clip} dans le .glb", flush=True)
+            continue
+        jouer(tous, table, repos, clip)
+        n = max(2, round(pl[1] - pl[0]))
+        liste = []
+        for f in range(n + 1):
+            aller(pl[0] + f)
+            liste.append({o.name: o.matrix_world.copy() for o in noeuds})
+        images[clip] = liste
+        print(f"CLIP {nom} {clip} {n / FPS:.2f} s", flush=True)
+    for o in tous:
+        if o.animation_data is not None:
+            o.animation_data.action = None
+    for a in list(bpy.data.actions):   # les actions de l'import ne doivent pas partir dans le FBX
+        bpy.data.actions.remove(a)
+
+    # pièces : pose de référence figée, couleurs cuites, un seul matériau, allégées
+    for o in pieces:
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        o.parent = None
+        o.matrix_world = monde_pieces[o.name]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in pieces:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = pieces[0]
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    garder = []
+    for o in pieces:
+        cuire_page(o)
+        if len(o.data.polygons) == 0:
+            bpy.data.objects.remove(o, do_unlink=True)
+            continue
+        E.un_seul_materiau(o)
+        garder.append(o)
+    pieces = garder
+    alleger(pieces, cfg["cible"], minimums=cfg.get("minimums"))
+
+    # le seabob
+    A.debut(nom)
+    sb = S.Seabob(S.PLACES[nom], *S.COULEURS[nom])
+    avant = set(bpy.data.objects)
+    sb.construire(sillage=False)
+    pieces_seabob = AN.preparer([o for o in bpy.data.objects if o not in avant and o.type in ("MESH", "CURVE")])
+    alleger(pieces_seabob, CIBLE_SEABOB)
+
+    # le squelette : un os par nœud (même hiérarchie), plus ceux du seabob
+    liste = []
+    for o in noeuds:
+        tete = W0[o.name].translation.copy()
+        p = o.parent
+        while p is not None and p.name not in nom_os:
+            p = p.parent
+        liste.append(AN.Os(nom_os[o.name], tete, tete + Vector((0, 0, 0.25)), nom_os[p.name] if p is not None else None))
+    pos = sb.position
+    liste.append(AN.Os("Seabob", pos, pos + Vector((0, 0, 0.6)), nom_os[racine.name]))
+    liste += [AN.Os("Seabob_" + n, tete, queue, "Seabob") for n, (tete, queue) in sb.os.items()]
+    for o in noeuds:   # les pivots de la page ne servent plus (les pièces animées, elles, restent : ce sont des maillages)
+        if o.type != "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.objects.remove(porteur, do_unlink=True)
+    arm = AN.creer_squelette(liste)
+    R = {b.name: b.matrix_local.copy() for b in arm.data.bones}
+
+    for o in pieces:
+        AN.poids(o, lien_pieces[o.name])
+    for o in pieces_seabob:
+        AN.poids(o, AN.os_seabob(o, sb))
+    bpy.ops.object.select_all(action="DESELECT")
+    tout = pieces + pieces_seabob
+    for o in tout:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = tout[0]
+    bpy.ops.object.join()
+    modele = bpy.context.view_layer.objects.active
+    modele.name = modele.data.name = nom
+    modele.parent = arm
+    modele.modifiers.new("Squelette", "ARMATURE").object = arm
+    tris = E.triangles([modele])
+    print(f"MODELE {nom} : {len(modele.data.vertices)} sommets, {tris} triangles, {len(arm.data.bones)} os", flush=True)
+
+    # les clips : pose de chaque os = mouvement de son nœud depuis la pose de référence
+    inverse_os = {nom_os[n]: n for n in nom_os}
+    W0_inv = {n: M.inverted() for n, M in W0.items()}
+    def profondeur(b):
+        k = 0
+        while b.parent is not None:
+            b, k = b.parent, k + 1
+        return k
+    ordre = sorted(arm.pose.bones, key=lambda pb: profondeur(pb.bone))   # les parents avant leurs enfants
+    arm.animation_data_create()
+    actions = []
+    for clip in CLIPS:
+        if clip not in images:
+            continue
+        act = bpy.data.actions.new(clip)
+        act.use_fake_user = True
+        arm.animation_data.action = act
+        dernier = {}
+        for f, W in enumerate(images[clip]):
+            pose = {}
+            for pb in ordre:
+                b = pb.bone
+                n = inverse_os.get(b.name)
+                P = W[n] @ W0_inv[n] @ R[b.name] if n is not None else (pose[b.parent.name] @ R[b.parent.name].inverted() @ R[b.name] if b.parent else R[b.name])
+                pose[b.name] = P
+                if b.parent is None:
+                    B = R[b.name].inverted() @ P
+                else:
+                    L = R[b.parent.name].inverted() @ R[b.name]
+                    B = L.inverted() @ pose[b.parent.name].inverted() @ P
+                loc, q, sc = B.decompose()
+                prec = dernier.get(b.name)
+                if prec is not None and prec.dot(q) < 0:
+                    q.negate()
+                dernier[b.name] = q.copy()
+                pb.location, pb.rotation_quaternion, pb.scale = loc, q, sc
+                for chemin in ("location", "rotation_quaternion", "scale"):
+                    pb.keyframe_insert(chemin, frame=f + 1, group=b.name)
+        act.use_frame_range = True
+        act.frame_start, act.frame_end = 1, len(images[clip])
+        actions.append(act)
+        duree = (len(images[clip]) - 1) / FPS
+        attendu = {"Rouler": AN.ROULER, "Touche": AN.TOUCHE}.get(clip) or AN.DUREES[nom].get(clip)
+        if attendu and abs(duree - attendu) > 0.5 / FPS:
+            print(f"ATTENTION {clip} : {duree:.2f} s dans la page, {attendu:.2f} s dans animer.py / Unity : recaler Capacite{nom}", flush=True)
+    arm.animation_data.action = actions[0]
+    AN.exporter([arm, modele], os.path.join(dossier_unity, "Coureurs", f"{nom}.fbx"), anime=True)
+
+
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1:]
+    nom = args[0]
+    if nom not in CONFIG:
+        raise SystemExit(f"{nom} : pas encore réglé dans page3d.py (persos prêts : {', '.join(CONFIG)})")
+    glb = os.path.abspath(args[2]) if len(args) > 2 else trouver_glb(nom, CONFIG[nom])
+    vue = bpy.context.preferences.view
+    traduire = vue.use_translate_new_dataname
+    vue.use_translate_new_dataname = False
+    try:
+        traiter(nom, os.path.abspath(args[1]), glb)
+    finally:
+        vue.use_translate_new_dataname = traduire
