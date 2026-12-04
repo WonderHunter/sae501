@@ -188,16 +188,16 @@ namespace Plouf
                 J.panneau = panneau.rectTransform;
                 var p = J.panneau;
                 Ui.Texte(p, j == 0 ? "JOUEUR 1" : "JOUEUR 2", 40, CouleurJoueur[j], new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(490, 56));
-                J.image = Ui.Rect("Aperçu", p, new Vector2(0.5f, 1f), new Vector2(0, -62), new Vector2(360, 360)).gameObject.AddComponent<RawImage>();
+                J.image = Ui.Rect("Aperçu", p, new Vector2(0.5f, 1f), new Vector2(0, -58), new Vector2(384, 384)).gameObject.AddComponent<RawImage>();
                 J.image.texture = J.rt;
                 J.image.raycastTarget = false;
-                J.nom = Ui.Texte(p, "", 58, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -428), new Vector2(490, 72), contour: 0.3f);
+                J.nom = Ui.Texte(p, "", 58, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -440), new Vector2(490, 72), contour: 0.3f);
                 J.nom.enableAutoSizing = true;
                 J.nom.fontSizeMin = 32f;
                 J.nom.fontSizeMax = 58f;
                 // capacité et ulti : la taille du texte s'adapte pour rester dans le panneau (certains textes font 4 lignes)
-                J.capa = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -506), new Vector2(470, 124), TextAlignmentOptions.TopLeft, 0f);
-                J.ulti = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -638), new Vector2(470, 148), TextAlignmentOptions.TopLeft, 0f);
+                J.capa = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -514), new Vector2(470, 122), TextAlignmentOptions.TopLeft, 0f);
+                J.ulti = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -642), new Vector2(470, 148), TextAlignmentOptions.TopLeft, 0f);
                 foreach (var t in new[] { J.capa, J.ulti })
                 {
                     t.textWrappingMode = TextWrappingModes.Normal;
@@ -523,8 +523,9 @@ namespace Plouf
                 if (J.montre != J.choix)
                 {
                     if (J.support != null) Destroy(J.support.gameObject);
-                    // marge : le plateau tourne de ±24° et le modèle arrive en rebondissant
-                    J.support = Poser(J.choix, J.plateau, out J.animateur, J.camera, true, 1.12f);
+                    // la boule mesurée est large (os + épaisseur des membres, toutes les animations) : on serre un peu,
+                    // tant pis si le rebond d'arrivée ou une claque de la pieuvre frôle le bord un instant
+                    J.support = Poser(J.choix, J.plateau, out J.animateur, J.camera, true, 0.92f);
                     J.gelee = J.support.gameObject.AddComponent<Gelee>();
                     J.gelee.animateur = J.animateur;
                     J.gelee.Etirer(0.7f);
