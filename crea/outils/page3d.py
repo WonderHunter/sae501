@@ -35,7 +35,9 @@ CREA = os.path.dirname(ICI)
 FPS = AN.FPS
 CLIPS = ["Rouler", "Capacite", "Ulti", "Touche"]
 BOUCLE = {"Rouler"}
-CIBLE_SEABOB = 800   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 3 000 à 4 000)
+CIBLE_SEABOB = 1200   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 7 000)
+MINIMUM_PIECE = 160   # une pièce allégée garde au moins ce nombre de triangles (les yeux restent ronds)
+ANGLE_LISSAGE = 40   # degrés : après allègement, ombrage lisse sauf sur les arêtes plus vives que ça
 
 # Réglages par perso. Coordonnées de la page (three.js : y vers le haut, avant = +z).
 #   racine  : nom du nœud racine du perso dans la page
@@ -51,7 +53,7 @@ CONFIG = {
             "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D", "oeil_G": "Oeil_G", "oeil_D": "Oeil_D",
             "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunette_G": "Lunette_G", "lunette_D": "Lunette_D"},
         exclure=("piquant_tire_", "bouclier"), repos=("Touche", 0.0),
-        cible=2600, minimums={"epines": 900}),
+        cible=6000, minimums={"epines": 1800}),
 }
 
 
@@ -286,8 +288,9 @@ def cuire_page(o):
     col.data.foreach_set("color", couleurs.ravel())
 
 
-def alleger(objets, cible, minimum=40, minimums=None):
-    """Decimate (collapse) objet par objet : les couleurs des coins suivent ; les petites pièces gardent leur forme."""
+def alleger(objets, cible, minimum=MINIMUM_PIECE, minimums=None):
+    """Decimate (collapse) objet par objet : les couleurs des coins suivent ; les petites pièces gardent leur forme.
+    Les pièces allégées sont ensuite lissées (sinon elles paraissent facettées), sauf leurs arêtes vives."""
     minimums = minimums or {}
     total = E.triangles(objets)
     if total <= cible:
@@ -305,6 +308,14 @@ def alleger(objets, cible, minimum=40, minimums=None):
         o.select_set(True)
         bpy.context.view_layer.objects.active = o
         bpy.ops.object.modifier_apply(modifier=mod.name)
+        try:
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        except Exception:
+            pass
+        try:
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(ANGLE_LISSAGE))
+        except Exception:
+            o.data.shade_smooth()
 
 
 # ---------------------------------------------------------------------------
