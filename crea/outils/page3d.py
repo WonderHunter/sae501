@@ -102,6 +102,19 @@ CONFIG = {
             **{f"tentacule_{n}_os_{k}": f"Tentacule{n}_os{k}" for n in range(1, 9) for k in range(9)}},
         exclure=("encre",), repos=("Touche", 0.0), membres=("Tentacule",),
         cible=9000, minimums={}, unity={"Capacite": 2.6, "Ulti": 5.6}),
+    # Le .glb est la « version jeu » de la page : la flexion du corps (2 morph targets dans la page) y passe par une chaîne
+    # d'os le long de l'arrière (flex_os_0 fixe, flex_os_1..5), qui porte la queue et la nageoire anale. Le jet d'eau et
+    # les gouttes sont retirés (Unity fait son jet). Échelle : la hauteur de l'ancien poisson-clown.
+    "poisson-clown": dict(
+        racine="poisson_clown", centre=(0, 0.5, 0), rayon=0.36, rayon_jeu=0.92, place=(0, 0.05, 0),
+        os={"poisson_clown": "Racine", "deplacement": "Centre", "corps": "Corps", "bouche_rig": "Bouche", "queue": "Queue",
+            "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
+            "nageoire_dorsale": "Dorsale", "nageoire_anale": "Anale",
+            "nageoire_pectorale_G": "Pectorale_G", "nageoire_pectorale_D": "Pectorale_D",
+            "nageoire_pelvienne_G": "Pelvienne_G", "nageoire_pelvienne_D": "Pelvienne_D",
+            **{f"flex_os_{k}": f"Flex_{k}" for k in range(6)}},
+        exclure=("jet_eau", "gouttes"), repos=("Touche", 0.0),
+        cible=7000, minimums={}, unity={"Capacite": 1.5, "Ulti": 2.2}),
 }
 
 
