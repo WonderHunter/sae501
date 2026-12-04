@@ -90,16 +90,36 @@ CONFIG = {
     # Tentacule<i>_<k> : Gelee y mettrait ses ressorts (et ses frappes) par-dessus l'animation de la page.
     # L'encre de l'ulti est retirée (Unity fait son nuage), la transparence de l'ulti aussi (Unity a son shader fantôme).
     "pieuvre": dict(
-        # le .glb est la « version jeu » de la page : tentacules levées de 0,6 rad à la racine ; avec 15 cm de plus que
-        # l'ancienne pieuvre, elles passent au-dessus de la coque du seabob (vérifié sur la pose de repos, coque gonflée
-        # de l'épaisseur des tentacules)
-        racine="pieuvre", centre=(0, 0.8, 0), rayon=0.36, rayon_jeu=0.95, place=(0, 0.12, 0.45),
+        # le .glb est la « version jeu » de la page : les tentacules montent à la base (+0,7 et +0,2 rad sur les 2 premiers
+        # os) puis retombent en arc (-0,35 rad sur chacun des 7 autres), sauf celle qui fait coucou ; la 2e et la 7e sont
+        # tournées de 22,5° vers l'avant (sinon la 7e passait dans la poignée gauche). Avec 20 cm de plus que l'ancienne
+        # pieuvre, au repos, elles restent à 20 cm au moins de la coque, de la selle, des ailerons, des poignées et de
+        # l'arrière, et leurs bouts pendent de chaque côté à hauteur du bas de la coque
+        racine="pieuvre", centre=(0, 0.8, 0), rayon=0.36, rayon_jeu=0.95, place=(0, 0.12, 0.5),
         os={"pieuvre": "Racine", "deplacement": "Centre", "corps": "Corps", "bonnet_rig": "Bonnet", "bouche_rig": "Bouche",
             "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
             **{f"tentacule_{n}": f"Tentacule{n}" for n in range(1, 9)},
             **{f"tentacule_{n}_os_{k}": f"Tentacule{n}_os{k}" for n in range(1, 9) for k in range(9)}},
         exclure=("encre",), repos=("Touche", 0.0), membres=("Tentacule",),
         cible=9000, minimums={}, unity={"Capacite": 2.6, "Ulti": 5.6}),
+    # Le .glb est la « version jeu » de la page : la flexion du corps (2 morph targets dans la page) y passe par une chaîne
+    # d'os le long de l'arrière (flex_os_0 fixe, flex_os_1..5), qui porte la queue et la nageoire anale. Le jet d'eau et
+    # les gouttes sont retirés (Unity fait son jet). Échelle : la hauteur de l'ancien poisson-clown.
+    "poisson-clown": dict(
+        racine="poisson_clown", centre=(0, 0.5, 0), rayon=0.36, rayon_jeu=0.92, place=(0, 0.05, 0),
+        os={"poisson_clown": "Racine", "deplacement": "Centre", "corps": "Corps", "bouche_rig": "Bouche", "queue": "Queue",
+            "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
+            "nageoire_dorsale": "Dorsale", "nageoire_anale": "Anale",
+            "nageoire_pectorale_G": "Pectorale_G", "nageoire_pectorale_D": "Pectorale_D",
+            "nageoire_pelvienne_G": "Pelvienne_G", "nageoire_pelvienne_D": "Pelvienne_D",
+            **{f"flex_os_{k}": f"Flex_{k}" for k in range(6)}},
+        # la queue pointe vers l'arrière (membres) : Gelee la fait battre de gauche à droite autour de son attache ;
+        # les nageoires sont fines (deux faces très proches) : trop allégées, leurs faces se croisaient et on voyait au travers
+        exclure=("jet_eau", "gouttes"), repos=("Touche", 0.0), membres=("Queue",),
+        cible=7000, unity={"Capacite": 1.5, "Ulti": 2.2},
+        minimums={"queue_geo": 1600, "nageoire_dorsale_geo": 1400, "nageoire_anale_geo": 600,
+                  "nageoire_pectorale_G_geo": 500, "nageoire_pectorale_D_geo": 500,
+                  "nageoire_pelvienne_G_geo": 300, "nageoire_pelvienne_D_geo": 300}),
 }
 
 
@@ -143,14 +163,16 @@ def depuis_zip(chemin):
 
 
 def trouver_glb(nom, cfg):
+    """Le plus récent des .glb et .zip du perso : un .zip qu'on vient de télécharger passe avant le .glb sorti d'un
+    ancien .zip (sinon on reconvertissait l'ancien modèle sans le voir)."""
     dossier = os.path.join(CREA, "persos", nom)
-    for f in (f"{nom}.glb", f"{cfg['racine']}.glb", f"{nom}_page3d.glb"):
-        if os.path.exists(os.path.join(dossier, f)):
-            return os.path.join(dossier, f)
-    for f in (f"{cfg['racine']}.zip", f"{nom}.zip"):
-        if os.path.exists(os.path.join(dossier, f)):
-            return depuis_zip(os.path.join(dossier, f))
-    raise SystemExit(f"Pas de .glb (ni de .zip) pour {nom} dans {dossier} : le télécharger depuis la page Personnages 3D")
+    noms = [f"{nom}.glb", f"{cfg['racine']}.glb", f"{nom}_page3d.glb", f"{cfg['racine']}.zip", f"{nom}.zip"]
+    trouves = [os.path.join(dossier, f) for f in dict.fromkeys(noms) if os.path.exists(os.path.join(dossier, f))]
+    if not trouves:
+        raise SystemExit(f"Pas de .glb (ni de .zip) pour {nom} dans {dossier} : le télécharger depuis la page Personnages 3D")
+    choisi = max(trouves, key=os.path.getmtime)
+    print(f"MODELE DE LA PAGE : {os.path.basename(choisi)}", flush=True)
+    return depuis_zip(choisi) if choisi.endswith(".zip") else choisi
 
 
 # ---------------------------------------------------------------------------

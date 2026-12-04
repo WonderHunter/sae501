@@ -4,60 +4,52 @@ using UnityEngine;
 namespace Plouf
 {
     /// <summary>
-    /// Poisson-clown. Capacité : deux gifles avec la queue, aller puis retour : la queue s'étire comme un élastique
-    /// jusqu'au visage des voisins (PAF ! BAF !).
-    /// Ulti : jet d'eau puissant devant lui pendant 1,9 s, qui fait partir en vrille et freine ceux qui sont dedans.
+    /// Poisson-clown. Capacité : deux gifles avec la queue, aller puis retour, sur les voisins (PAF ! BAF !).
+    /// Ulti : jet d'eau puissant devant lui de 0,4 à 1,6 s, qui fait partir en vrille et freine ceux qui sont dedans.
+    /// Les temps viennent des animations de la page 3D (personnages.js, clownClips) : à changer ensemble.
     /// </summary>
     public class CapaciteClown : Capacite
     {
         public float portee = 6.5f;
 
-        static readonly float[] Departs = { 0.06f, 0.4f };   // contact vers 0,25 s et 0,6 s (= animer.py, GIFLES_CLOWN)
+        static readonly float[] Gifles = { 0.46f, 0.74f };   // la queue arrive au bout de chaque coup (HITS de la page)
+        const float DureeCapacite = 1.5f;
+        const float DebutJet = 0.4f, FinJet = 1.6f, DureeUlti = 2.2f;
         static readonly string[] Mots = { "PAF !", "BAF !" };
 
         public override string NomCapacite => "GIFLES";
         public override string NomUlti => "JET D'EAU";
-        public override string TexteCapacite => "Deux gifles avec la queue, qui s'étire jusqu'au visage des voisins.";
+        public override string TexteCapacite => "Deux gifles avec la queue, aller puis retour, sur les voisins.";
         public override string TexteUlti => "Un jet d'eau puissant qui fait partir en vrille tout ce qu'il touche.";
 
-        protected override IEnumerator DeroulerCapacite()   // animation de 0,9 s
+        protected override IEnumerator DeroulerCapacite()   // animation de 1,5 s (page 3D)
         {
             var cibles = Proches(portee, 2);
-            for (int i = 0; i < Departs.Length; i++)
+            if (cibles.Count == 0) Crier("FIOUUU !", Color.white, Ui.Violet, 0.8f);
+            for (int i = 0; i < Gifles.Length && cibles.Count > 0; i++)
             {
-                yield return A(Departs[i]);
-                if (cibles.Count == 0)
-                {
-                    if (i == 0) Crier("FIOUUU !", Color.white, Ui.Violet, 0.8f);
-                    continue;
-                }
-                var victime = cibles[i % cibles.Count];
-                var mot = Mots[i];
-                bool lance = gelee != null && gelee.Frapper("Queue", () => Visage(victime), () => Gifler(victime, mot), 0.1f, 0.09f, 0.06f, 0.3f);
-                if (!lance)
-                {
-                    yield return A(Departs[i] + 0.19f);
-                    Gifler(victime, mot);
-                }
+                yield return A(Gifles[i]);
+                Gifler(cibles[i % cibles.Count], Mots[i]);
             }
-            yield return A(0.9f);
+            yield return A(DureeCapacite);
         }
 
         void Gifler(Coureur c, string mot)
         {
+            if ((c.transform.position - transform.position).magnitude > portee * 1.4f) return;
             var cote = Vector3.ProjectOnPlane(c.transform.position - transform.position, Vector3.up).normalized;
             Frapper(c, 0.9f, cote * 8f + Vector3.up * 2.5f, cri: mot);
         }
 
-        protected override IEnumerator DeroulerUlti(float visee)   // animation de 2,6 s, il crache de 0,35 à 2,25 s
+        protected override IEnumerator DeroulerUlti(float visee)   // animation de 2,2 s (page 3D), il crache de 0,4 à 1,6 s
         {
-            yield return A(0.35f);
+            yield return A(DebutJet);
             Crier("PSCHHHH !", Color.white, Ui.Cyan, 1.1f);
             var bouche = Os("Bouche");
             var jet = Effets.Jet(transform);
             float prochain = 0f;
             float secousse = 0f;
-            while (Ecoule < 2.25f)
+            while (Ecoule < FinJet)
             {
                 jet.transform.position = bouche.position;
                 if (Time.time >= secousse && gelee != null)
@@ -83,7 +75,7 @@ namespace Plouf
                 yield return null;
             }
             Effets.Arreter(jet);
-            yield return A(2.6f);
+            yield return A(DureeUlti);
         }
 
         public override bool IAVeutCapacite() => Adversaire(portee * 0.9f, -1f) != null;
