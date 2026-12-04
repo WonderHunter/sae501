@@ -44,10 +44,14 @@ namespace Plouf
             Seabob.Placer(PositionSure(S, decalage), piste.TangentePlate(S));
         }
 
+        /// <summary>Sur la piste, dans l'eau (la hauteur de l'eau dépend de l'endroit : égouts, cuvette, tuyaux pleins).</summary>
         Vector3 PositionSure(float s, float decalage)
         {
-            var p = Piste.Instance.Position(s, decalage, 1.3f);
-            p.y = Mathf.Min(p.y, Seabob.NiveauMer - 0.15f);
+            var piste = Piste.Instance;
+            var p = piste.Position(s, decalage, 1.3f);
+            Seabob.NiveauEau = piste.Surface(s);
+            Seabob.Courant = Vector3.zero;
+            p.y = Mathf.Min(p.y, Seabob.NiveauEau - 0.15f);
             return p;
         }
 
@@ -85,6 +89,11 @@ namespace Plouf
                 miParcours = true;
             }
             if (S > L * 0.4f && S < L * 0.6f) miParcours = true;
+
+            // l'eau et le courant de l'endroit (égouts, tuyau, cuvette, chasse d'eau)
+            Seabob.NiveauEau = piste.Surface(S);
+            float courant = piste.Courant(S);
+            Seabob.Courant = courant != 0f ? piste.Tangente(S) * courant : Vector3.zero;
 
             float ecart = piste.EcartHorizontal(transform.position, S);
             HorsPiste = ecart > piste.Largeur / 2f + 5f;

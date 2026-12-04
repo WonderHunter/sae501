@@ -1067,7 +1067,10 @@ def exporter(c, dossier, anneaux, s_cerceau, fleches, lignes_perles, p_geyser):
     prets = X.preparer(autres)
     for o in speciaux:
         X.un_seul_materiau(o)
-    X.exporter_fbx(prets + speciaux, os.path.join(dossier, "Modeles", "Niveaux", "volcan_plouf.fbx"))
+    # en carreaux de 80 m : Unity ne dessine que ceux que la caméra voit (gros gain sur une machine sans carte graphique)
+    objets = X.decouper(prets + speciaux, taille=80.0)
+    print(f"DECOUPE {len(prets) + len(speciaux)} objets -> {len(objets)}", flush=True)
+    X.exporter_fbx(objets, os.path.join(dossier, "Modeles", "Niveaux", "volcan_plouf.fbx"))
 
     def v(p):
         return [round(p[0], 3), round(p[1], 3), round(p[2], 3)]

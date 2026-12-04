@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Plouf
 {
@@ -191,6 +192,7 @@ namespace Plouf
                     if (saisie || Time.time - titreDepuis < 0.5f) break;
                     if (Input.GetButtonDown("P1_Start") || Input.GetButtonDown("P1_B1")) OuvrirSelection(false);
                     else if (Input.GetButtonDown("P2_Start")) OuvrirSelection(true);
+                    else ChoixCircuit();
                     break;
 
                 case EtatCourse.Selection:
@@ -236,6 +238,23 @@ namespace Plouf
                         OuvrirSelection(j2Present);
                     }
                     break;
+            }
+        }
+
+        bool axeTenu = true;   // il faut relâcher le stick avant de changer (sinon on enchaîne les circuits en le tenant)
+
+        /// <summary>Écran titre : stick gauche / droite pour passer au circuit d'avant ou d'après (une scène par circuit).</summary>
+        void ChoixCircuit()
+        {
+            int n = SceneManager.sceneCountInBuildSettings;
+            if (n < 2) return;
+            float h = Input.GetAxisRaw("P1_Horizontal");
+            if (Mathf.Abs(h) < 0.3f) axeTenu = false;
+            else if (Mathf.Abs(h) > 0.6f && !axeTenu)
+            {
+                axeTenu = true;
+                int i = SceneManager.GetActiveScene().buildIndex;
+                SceneManager.LoadScene(((i + (h > 0f ? 1 : -1)) % n + n) % n);
             }
         }
 

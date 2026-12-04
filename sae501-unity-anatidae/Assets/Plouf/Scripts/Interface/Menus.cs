@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using TMPro;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace Plouf
@@ -17,7 +18,7 @@ namespace Plouf
         Canvas canevas;
         GameObject titre;
         GameObject resultats;
-        TMP_Text grosTitre, invite;
+        TMP_Text grosTitre, invite, circuit;
         TMP_Text[] lignes;
         TMP_Text scores, rejouer;
 
@@ -51,9 +52,11 @@ namespace Plouf
         {
             titre = Ui.Rect("Titre", canevas.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920, 1080)).gameObject;
             var t = titre.transform;
-            Ui.Panneau(t, new Vector2(0.5f, 1f), new Vector2(0, -20), new Vector2(1700, 300), Ui.Alpha(Ui.Indigo, 0.6f));
+            Ui.Panneau(t, new Vector2(0.5f, 1f), new Vector2(0, -20), new Vector2(1700, 380), Ui.Alpha(Ui.Indigo, 0.6f));
             grosTitre = Ui.Texte(t, "BLOUB BLOUB RACING", 128, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -40), new Vector2(1600, 200), contour: 0.3f);
             Ui.Texte(t, "La course en scooter sous-marin, sous l'eau... et dessus !", 46, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -230), new Vector2(1600, 70));
+            // le circuit de cette scène ; stick gauche / droite pour passer à un autre (Course charge sa scène)
+            circuit = Ui.Texte(t, "", 50, Ui.CyanClair, new Vector2(0.5f, 1f), new Vector2(0, -305), new Vector2(1600, 80), contour: 0.25f);
 
             Ui.Panneau(t, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1500, 250), Ui.Alpha(Ui.Indigo, 0.75f));
             invite = Ui.Texte(t, "Appuie sur START pour choisir ton perso !", 64, Color.white, new Vector2(0.5f, 0f), new Vector2(0, 150), new Vector2(1400, 90), contour: 0.3f);
@@ -206,6 +209,11 @@ namespace Plouf
         {
             titre.SetActive(true);
             resultats.SetActive(false);
+            var piste = Piste.Instance;
+            string nom = piste != null && piste.Donnees != null ? piste.Donnees.nom : "";
+            circuit.text = SceneManager.sceneCountInBuildSettings > 1
+                ? $"«  CIRCUIT : {nom}  »   <size=60%><color=#FFFFFFAA>stick gauche / droite : changer</color></size>"
+                : $"CIRCUIT : {nom}";
         }
 
         public void AfficherResultats(List<Coureur> classement, string texteScores)

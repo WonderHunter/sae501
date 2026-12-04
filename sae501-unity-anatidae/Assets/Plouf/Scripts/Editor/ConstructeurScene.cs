@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -10,14 +10,30 @@ using UnityEngine.Rendering;
 namespace Plouf.Editeur
 {
     /// <summary>
-    /// Monte la scène de course à partir de ce qu'exporte crea/ (FBX des coureurs et du niveau, JSON du tracé).
-    /// Menu Plouf > Construire la scène de course. À relancer après chaque export depuis Blender.
+    /// Monte les scènes de course à partir de ce qu'exporte crea/ (FBX des coureurs et du niveau, JSON du tracé).
+    /// Menu Plouf > Construire les scènes de course. À relancer après chaque export depuis Blender.
+    /// Un circuit = un FBX (Modeles/Niveaux/&lt;fichier&gt;.fbx), un JSON (Donnees/&lt;fichier&gt;.json) et une scène.
     /// </summary>
     public static class ConstructeurScene
     {
         const string Racine = "Assets/Plouf";
-        public const string CheminScene = Racine + "/Scenes/Course_VolcanPlouf.unity";
         const int CoucheCoureurs = 2;  // "Ignore Raycast" : la caméra ne se cogne pas contre les coureurs
+
+        public struct Circuit
+        {
+            public string fichier, titre, scene;
+            public string Chemin => $"{Racine}/Scenes/{scene}.unity";
+        }
+
+        /// <summary>Les circuits, dans l'ordre de l'écran titre (le premier est celui qui s'ouvre au lancement).</summary>
+        public static readonly Circuit[] Circuits =
+        {
+            new Circuit { fichier = "volcan_plouf", titre = "Volcan Plouf", scene = "Course_VolcanPlouf" },
+            new Circuit { fichier = "tout_a_l_egout", titre = "Tout à l'égout", scene = "Course_ToutALEgout" },
+        };
+
+        public static string CheminScene => Circuits[0].Chemin;
+        public static string[] Chemins => Circuits.Select(c => c.Chemin).Where(File.Exists).ToArray();
 
         struct Fiche
         {
@@ -36,15 +52,57 @@ namespace Plouf.Editeur
             new Fiche { fichier = "huitre", nom = "Huître", couleur = "C9B6FF", place = new Vector3(0, -0.3f, -1.67f), talent = 0.88f },
         };
 
-        [MenuItem("Plouf/Construire la scène de course")]
+        [MenuItem("Plouf/Construire les scènes de course")]
         public static void Construire()
         {
-            foreach (var dossier in new[] { "Materiaux", "Scenes" }) Directory.CreateDirectory(Path.Combine(Racine, dossier));
             ReglerImports();
+            foreach (var circuit in Circuits)
+            {
+                if (AssetDatabase.LoadAssetAtPath<TextAsset>($"{Racine}/Donnees/{circuit.fichier}.json") == null)
+                {
+                    Debug.LogWarning($"Plouf : {circuit.fichier}.json absent, circuit {circuit.titre} pas construit");
+                    continue;
+                }
+                Construire(circuit);
+            }
+            AjouterAuBuild();
+        }
+
+        [MenuItem("Plouf/Construire seulement Tout à l'égout")]
+        public static void ConstruireEgouts()
+        {
+            ReglerImports();
+            Construire(Circuits[1]);
+            AjouterAuBuild();
+        }
+
+        static void Construire(Circuit circuit)
+        {
+            foreach (var dossier in new[] { "Materiaux", "Scenes" }) Directory.CreateDirectory(Path.Combine(Racine, dossier));
 
             var matModeles = Materiau("CouleursSommets", "Plouf/CouleursSommets", m => m.SetFloat("_Brillance", 0.55f));
+            // les persos : même shader, mais ils bleuissent moins sous l'eau (ils doivent rester bien lisibles)
+            var matCoureurs = Materiau("Coureurs", "Plouf/CouleursSommets", m =>
+            {
+                m.SetFloat("_Brillance", 0.6f);
+                m.SetFloat("_TeinteEau", 0.35f);
+            });
             var matSol = Materiau("Sol", "Plouf/CouleursSommets", m => m.SetFloat("_Brillance", 0.08f));
             var matEau = Materiau("Eau", "Plouf/Eau", null);
+            // eaux de Tout à l'égout : vues d'en dessous, verte dans les égouts, bleu bloc WC dans la cuvette
+            var matEauEgout = Materiau("EauEgout", "Plouf/Eau", m =>
+            {
+                m.SetColor("_Dessous", new Color(0.45f, 0.85f, 0.65f, 0.7f));
+                m.SetColor("_Ciel", new Color(0.55f, 0.5f, 0.65f, 1f));
+                m.SetFloat("_Reflet", 0.3f);
+            });
+            var matEauCuvette = Materiau("EauCuvette", "Plouf/Eau", m =>
+            {
+                m.SetColor("_Dessous", new Color(0.7f, 0.95f, 1f, 0.55f));
+                // reflet bleu (un ciel presque blanc délavait l'eau au-dessus de la porcelaine blanche)
+                m.SetColor("_Ciel", new Color(0.45f, 0.78f, 1f, 1f));
+                m.SetFloat("_Reflet", 0.3f);
+            });
             var matPerle = Materiau("Perle", "Standard", m =>
             {
                 m.color = new Color(1f, 0.95f, 0.98f);
@@ -81,26 +139,48 @@ namespace Plouf.Editeur
             RenderSettings.ambientGroundColor = new Color(0.3f, 0.4f, 0.5f);
 
             // --- le niveau ------------------------------------------------------------
-            var fbxNiveau = AssetDatabase.LoadAssetAtPath<GameObject>(Racine + "/Modeles/Niveaux/volcan_plouf.fbx");
+            var fbxNiveau = AssetDatabase.LoadAssetAtPath<GameObject>($"{Racine}/Modeles/Niveaux/{circuit.fichier}.fbx");
             var niveau = (GameObject)PrefabUtility.InstantiatePrefab(fbxNiveau);
-            niveau.name = "Niveau - Volcan Plouf";
+            niveau.name = "Niveau - " + circuit.titre;
+            int collisions = 0;
             foreach (var rendu in niveau.GetComponentsInChildren<MeshRenderer>())
             {
-                string nom = rendu.name;
-                bool eau = nom == "Eau" || nom == "Ocean";
+                // le niveau est découpé en carreaux de 80 m (« Coraux #12 ») : Unity ne dessine que ceux qu'il voit
+                string nom = rendu.name.Split('#')[0].Trim();
+                // maillage simplifié qui sert seulement aux collisions (canal, tuyaux, cuvette de Tout à l'égout) : invisible
+                if (nom == "Collision")
+                {
+                    rendu.gameObject.AddComponent<MeshCollider>();
+                    Object.DestroyImmediate(rendu);
+                    collisions++;
+                    continue;
+                }
+                // seuls les coureurs font des ombres : le décor en projetant coûtait très cher (tout le niveau redessiné)
+                rendu.shadowCastingMode = ShadowCastingMode.Off;
+                bool eau = nom == "Eau" || nom == "Ocean" || nom.StartsWith("Eau ");
                 bool sol = nom == "Terrain" || nom == "Fond lointain";
-                rendu.sharedMaterial = eau ? matEau : sol ? matSol : matModeles;
+                rendu.sharedMaterial = nom == "Eau egout" ? matEauEgout : nom == "Eau cuvette" ? matEauCuvette
+                    : eau ? matEau : sol ? matSol : matModeles;
                 if (eau)
                 {
                     rendu.shadowCastingMode = ShadowCastingMode.Off;
                     rendu.receiveShadows = false;
                 }
+                else if (nom == "Tourbillon") rendu.gameObject.AddComponent<Tourbillon>();
                 else GameObjectUtility.SetStaticEditorFlags(rendu.gameObject, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);
                 if (sol) rendu.gameObject.AddComponent<MeshCollider>();
             }
+            if (collisions > 0)
+            {
+                // à l'intérieur (égouts, tuyaux, salle de bain) : lumière d'ambiance plus neutre
+                RenderSettings.ambientSkyColor = new Color(0.78f, 0.8f, 0.9f);
+                RenderSettings.ambientEquatorColor = new Color(0.66f, 0.68f, 0.78f);
+                RenderSettings.ambientGroundColor = new Color(0.42f, 0.4f, 0.5f);
+                soleil.intensity = 1.1f;
+            }
 
             // --- la piste et les bonus ----------------------------------------------------
-            var json = AssetDatabase.LoadAssetAtPath<TextAsset>(Racine + "/Donnees/volcan_plouf.json");
+            var json = AssetDatabase.LoadAssetAtPath<TextAsset>($"{Racine}/Donnees/{circuit.fichier}.json");
             var piste = new GameObject("Piste").AddComponent<Piste>();
             piste.fichier = json;
             var d = JsonUtility.FromJson<DonneesPiste>(json.text);
@@ -109,9 +189,12 @@ namespace Plouf.Editeur
             foreach (var a in d.anneaux)
                 Declencheur<AnneauTurbo>("Anneau turbo", bonus, Piste.Convertir(a.centre), Piste.Convertir(a.direction), a.rayon * 0.95f);
             Declencheur<CerceauSaut>("Cerceau du grand saut", bonus, Piste.Convertir(d.cerceau.centre), Piste.Convertir(d.cerceau.direction), d.cerceau.rayon);
-            var crete = Piste.Convertir(d.cerceau.centre) - Vector3.up * 7.5f;
-            var tremplin = Declencheur<Tremplin>("Tremplin", bonus, crete - Piste.Convertir(d.cerceau.direction) * 3f, Piste.Convertir(d.cerceau.direction), 0f);
-            Boite(tremplin, new Vector3(18f, 6f, 8f), new Vector3(0f, 1.5f, 0f));
+            if (d.tremplin)
+            {
+                var crete = Piste.Convertir(d.cerceau.centre) - Vector3.up * 7.5f;
+                var tremplin = Declencheur<Tremplin>("Tremplin", bonus, crete - Piste.Convertir(d.cerceau.direction) * 3f, Piste.Convertir(d.cerceau.direction), 0f);
+                Boite(tremplin, new Vector3(18f, 6f, 8f), new Vector3(0f, 1.5f, 0f));
+            }
             for (int i = 0; i < d.perles.Length / 3; i++)
             {
                 var perle = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -126,15 +209,18 @@ namespace Plouf.Editeur
                 zone.radius = 1.1f;  // plus large que la perle : plus facile à attraper
                 perle.AddComponent<Perle>();
             }
-            var geyser = Declencheur<Geyser>("Geyser", bonus, Piste.Convertir(d.geyser.pied), Vector3.forward, 0f);
-            geyser.GetComponent<Geyser>().hauteur = d.geyser.hauteur;
-            Boite(geyser, new Vector3(5f, d.geyser.hauteur, 5f), new Vector3(0f, d.geyser.hauteur / 2f, 0f));
+            if (d.AGeyser)
+            {
+                var geyser = Declencheur<Geyser>("Geyser", bonus, Piste.Convertir(d.geyser.pied), Vector3.forward, 0f);
+                geyser.GetComponent<Geyser>().hauteur = d.geyser.hauteur;
+                Boite(geyser, new Vector3(5f, d.geyser.hauteur, 5f), new Vector3(0f, d.geyser.hauteur / 2f, 0f));
+            }
 
             // --- les coureurs ---------------------------------------------------------------
             var conteneur = new GameObject("Coureurs").transform;
             var coureurs = new List<Coureur>();
             foreach (var fiche in Fiches)
-                coureurs.Add(Coureur(fiche, conteneur, matModeles, matFantome, glisse));
+                coureurs.Add(Coureur(fiche, conteneur, matCoureurs, matFantome, glisse));
 
             // --- caméras, HUD, menus ----------------------------------------------------------
             var cameras = new CameraPoursuite[2];
@@ -163,15 +249,22 @@ namespace Plouf.Editeur
             course.huds = huds;
             course.menus = menus;
             course.materiauParticules = matParticules;
-            goCourse.AddComponent<Ambiance>().ciel = matCiel;
+            var ambiance = goCourse.AddComponent<Ambiance>();
+            ambiance.ciel = matCiel;
+            ambiance.fondMarin = Materiau("FondMarin", "Plouf/FondMarin", m =>
+            {
+                m.SetColor("_Haut", new Color(0.38f, 0.78f, 0.97f));
+                m.SetColor("_Horizon", ambiance.brouillardEau);   // l'horizon se fond dans la brume
+                m.SetColor("_Bas", new Color(0.02f, 0.09f, 0.24f));
+                m.SetFloat("_Rayons", 0.4f);
+            });
 
             // --- interface de la borne Anatidae (highscores, retour au menu) ---------------------
             var anatidae = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Anatidae/Prefabs/AnatidaeInterface.prefab");
             if (anatidae != null) PrefabUtility.InstantiatePrefab(anatidae);
 
-            EditorSceneManager.SaveScene(scene, CheminScene);
-            AjouterAuBuild();
-            Debug.Log($"Plouf : scène construite ({CheminScene})");
+            EditorSceneManager.SaveScene(scene, circuit.Chemin);
+            Debug.Log($"Plouf : scène construite ({circuit.Chemin})");
         }
 
         static Coureur Coureur(Fiche fiche, Transform parent, Material materiau, Material fantome, PhysicsMaterial glisse)
@@ -419,11 +512,13 @@ namespace Plouf.Editeur
             imp.SaveAndReimport();
         }
 
+        /// <summary>Les circuits en tête du build, dans l'ordre (l'écran titre passe de l'un à l'autre) ; le reste désactivé.</summary>
         static void AjouterAuBuild()
         {
-            var scenes = new List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(CheminScene, true) };
+            var chemins = Chemins;
+            var scenes = chemins.Select(c => new EditorBuildSettingsScene(c, true)).ToList();
             foreach (var s in EditorBuildSettings.scenes)
-                if (s.path != CheminScene) scenes.Add(new EditorBuildSettingsScene(s.path, false));
+                if (!chemins.Contains(s.path)) scenes.Add(new EditorBuildSettingsScene(s.path, false));
             EditorBuildSettings.scenes = scenes.ToArray();
         }
     }

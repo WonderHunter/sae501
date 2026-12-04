@@ -256,6 +256,45 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   - L'**eau** est une grille à z = 0 qui porte un attribut `profondeur`. Sa couleur, son opacité et l'écume (là où c'est très peu profond : plage, récif) en dépendent. La couleur de l'eau n'est **pas éclairée** (émission), seuls les reflets le sont, et ce qu'on voit à travers est **filtré** en turquoise (Transparent BSDF coloré). L'opacité se règle par vue (nœud `Opacite`) : 0,98 pour les vues rasantes, 0,5 pour le plan (pour voir la piste sous l'eau).
   - La brume d'eau (cube de volume) n'est allumée que pour les vues sous l'eau.
 
+## Le niveau « Tout à l'égout » (`niveaux/tout-a-l-egout/`)
+
+- Demandé le 2026-12-03, d'après un **tracé fait à l'élastique** par l'utilisateur (`Tracé/IMG_9645.jpg` dans le dossier `sae501/`, hors Git : la 2e photo) : « un truc dans les toilettes avec des égouts », le tracé se croise, donc **on passe dans les toilettes et on en ressort**. Les 2 autres photos de `Tracé/` n'ont pas encore de niveau (idée en l'air : un aquarium avec des tuyaux).
+- Le nom est une **proposition, pas encore validée**.
+- **Le circuit** : une boucle de **667 m**, 3 tours, 6 coureurs, piste de 16 m. Un tour prend environ 30 s aux IA. Le tracé de la photo est relevé point par point (`TRACE_PX`, 0,16 m par pixel, centre de la cuvette = origine), puis lissé pour que les virages restent assez larges pour les tuyaux.
+- **Les zones, dans l'ordre du tour** :
+  1. **départ** dans le **canal des égouts** (eau verte, z = 0), voûte violette, quais, lampes vertes ;
+  2. **tuyau de cuivre** qui remonte sous le sol de la salle de bain (plein d'eau : on y nage dans tous les sens) ;
+  3. **le bec** : le tuyau crache dans la cuvette, à travers un **cerceau** jaune et orange, dans un nuage d'écume ;
+  4. **la cuvette** : tour de l'eau bleue (z = 24) autour d'une **île de mousse** avec des canards de bain, un **tourbillon d'écume** et des bouées ;
+  5. **le siphon** : on plonge sous la porcelaine ;
+  6. **le tuyau en S** derrière les toilettes, en PVC bleu puis en fonte ;
+  7. **la descente** vers les égouts, jusqu'au départ.
+- **Les deux croisements** sont séparés en hauteur : le tuyau de cuivre passe sous le sol (z 4) et le tuyau en S au-dessus (z 28,6) ; dans la cuvette on est à la surface (z 24 à 28), le siphon passe dessous (z 7).
+- **La chasse d'eau** : toutes les 25 s, pendant 5 s, un fort courant (10 m/s) part du bec jusqu'après le siphon, le tourbillon s'emballe et les joueurs voient « CHASSE D'EAU ! ». Il y a aussi des courants permanents : 2,5 m/s dans le canal, 3,5 dans la cuvette, 5 dans le siphon.
+- **Décor** : salle de bain géante (carrelage en damier, murs, fenêtre, lampe), abattant levé violet avec « PLOUF ! » écrit dessous, réservoir, rouleau de papier, ventouse, brosse, tapis rose. Pas de marque.
+- **Les images** :
+
+  | Image | Ce qu'elle montre |
+  |---|---|
+  | `plan.png` | le circuit vu du dessus (le plafond est caché) |
+  | `vue_aerienne.png` | la cuvette et la salle de bain de haut |
+  | `vue_cuvette.png` | le peloton dans la cuvette, l'île de mousse |
+  | `vue_chute.png` | le poisson-globe qui sort du tuyau de cuivre par le cerceau |
+  | `vue_egout.png` | le canal des égouts |
+  | `vue_tuyau.png` | dans un tuyau |
+
+- **Comment c'est fait** (`outils/niveau_egouts.py`) :
+  - Le tracé est une spline lissée (`Trace`). Les tuyaux sont des anneaux autour de l'axe de la piste ; là où ils traversent la cuvette ou le sol, des cylindres (`Cylindre`) découpent les faces.
+  - Chaque point de la piste a une **surface d'eau** et un **milieu** (0 égouts, 1 tuyau, 2 cuvette). Dans les tuyaux, la surface est mise à 1 000 m : on est toujours sous l'eau.
+  - Un maillage « Collision » invisible fait les murs (canal, tuyaux, cuvette, île).
+- **Côté Unity** (ajouté pour ce niveau, et sans effet sur Volcan Plouf) :
+  - le JSON a en plus `surfaces`, `milieux`, `ambiances` (brume dessous et dessus pour chaque milieu), `courants`, `chasse`, `tourbillon`, et `tremplin: false` ;
+  - `Piste.Surface(s)`, `Piste.Ambiance(s)`, `Piste.Courant(s)`, `Piste.ChasseEnCours` ; `Coureur` donne au `Seabob` son `NiveauEau` et son `Courant` à chaque pas ;
+  - `Ambiance` prend la brume du milieu où est la caméra ; `Bonus/Tourbillon.cs` fait tourner l'écume ;
+  - `ConstructeurScene` : MeshCollider sur « Collision », matériaux `EauEgout` et `EauCuvette`, lumière d'intérieur ;
+  - **choix du circuit sur l'écran titre** : stick gauche / droite (au clavier J1 : Q / D) charge la scène précédente ou suivante du build.
+- **Testé en Play mode le 2026-12-03** : les 6 IA font les tours en 29 à 30 s sans jamais être replacées (pas de coincement dans les tuyaux ni la cuvette) ; le changement de circuit sur l'écran titre marche ; aucune erreur à part celles d'Anatidae (scores, `BackToMenu`). L'eau de la cuvette était délavée par la porcelaine blanche : elle est maintenant plus opaque (`COULEURS_EAU`) avec un reflet bleu.
+
 ## Le prototype Unity (`../sae501-unity-anatidae/`)
 
 - Commencé le 2026-11-13 : un **prototype jouable** de Volcan Plouf, fait avec les modèles de `crea/`. Le projet Unity est le toolkit Anatidae (Unity 6.3 LTS `6000.3.24f1`, Built-in Render Pipeline, ancien Input Manager, cible Web). Le package **Pipeline** (`com.unity.pipeline`) y est installé pour piloter l'Editor avec le CLI `unity`.
@@ -267,33 +306,67 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   | `Modeles/Projectiles/` | les projectiles des ultis : `pic`, `pince`, `perle`, `bisou` |
   | `Animations/` | un Animator Controller par perso (créé par le script d'éditeur) |
   | `Scripts/Capacites/` | `Statut`, `Capacite`, `Projectile` et `Persos/Capacite<Perso>` (voir « Les capacités ») |
-  | `Modeles/Niveaux/` | `volcan_plouf.fbx` (26 objets, environ 720 000 triangles) |
-  | `Donnees/` | `volcan_plouf.json` : tracé, anneaux, cerceau, flèches, perles, geyser (coordonnées Blender) |
+  | `Modeles/Niveaux/` | `volcan_plouf.fbx` (26 objets, environ 720 000 triangles) et `tout_a_l_egout.fbx` (80 carreaux, 98 000 triangles) |
+  | `Donnees/` | `volcan_plouf.json`, `tout_a_l_egout.json` : tracé, anneaux, cerceau, flèches, perles, geyser, et pour l'égout surfaces, milieux, courants, chasse d'eau (coordonnées Blender) |
   | `Shaders/` | `CouleursSommets` (couleurs cuites dans les sommets, alpha = émission) et `Eau` |
-  | `Materiaux/`, `Scenes/` | créés par le script d'éditeur ; la scène est `Scenes/Course_VolcanPlouf.unity` |
+  | `Materiaux/`, `Scenes/` | créés par le script d'éditeur ; une scène par circuit : `Scenes/Course_VolcanPlouf.unity` et `Scenes/Course_ToutALEgout.unity` |
   | `Scripts/Course/` | `Piste` (lit le JSON), `Coureur` (tours, replacement), `Course` (titre, décompte, classement, score) |
   | `Scripts/Pilotage/` | `Seabob` (physique), `PiloteJoueur` (commandes de la borne), `PiloteIA` |
-  | `Scripts/Bonus/` | anneaux, flèches, perles, tremplin, cerceau, geyser |
+  | `Scripts/Bonus/` | anneaux, flèches, perles, tremplin, cerceau, geyser, tourbillon (égout) |
   | `Scripts/Camera/` | `CameraPoursuite`, `Ambiance` (brouillard bleu quand la caméra passe sous l'eau) |
   | `Scripts/Interface/` | `Hud`, `Menus`, `Ui` (interface fabriquée par code) |
   | `Scripts/Effets/` | bulles, écume, gerbes d'eau |
-  | `Scripts/Editor/` | `ConstructeurScene` : menu **Plouf > Construire la scène de course** |
+  | `Scripts/Editor/` | `ConstructeurScene` : menu **Plouf > Construire les scènes de course** (tous les circuits dont le JSON existe, liste `Circuits`) ou **Plouf > Construire seulement Tout à l'égout** |
 
+- **Version en ligne (WebGL)** : menu **Plouf > Exporter la version web (en ligne)** (`Scripts/Editor/ExportWeb.cs`). Il produit `Builds/VolcanPlouf-web/` et `Builds/VolcanPlouf-web.zip` (environ 20 Mo, hors Git) en 17 min la première fois (passage en WebGL), puis 1 à 2 min.
+  - L'export est en gzip avec décompression de secours, donc il marche sur n'importe quel hébergeur sans réglage (itch.io : envoyer le .zip en projet HTML).
+  - Il utilise la page `Assets/WebGLTemplates/PloufEnLigne` : jeu en 16:9 au centre de la fenêtre, barre de chargement, aide des touches pendant le chargement, bouton plein écran.
+  - Les réglages WebGL du projet (ceux de la borne) sont remis comme avant.
+  - `Assets/Plugin/BackToMenu.jslib` ne renvoie au menu de la borne (`localhost:3000`) que si la page est servie en local. En ligne, le retour automatique après 60 s sans manette ne fait rien.
+  - En ligne, la console affiche des `ERR_CONNECTION_REFUSED` : c'est le tableau des scores de la borne, qu'on ne peut pas joindre hors de la borne. Sans conséquence.
+  - Test local : configuration `volcan-plouf-web` dans `sae501/.claude/launch.json` (serveur Python sur le port 8090).
+  - La page baisse **toute seule la résolution** si le jeu passe sous 40 images/s, jusqu'à la moitié, et la remonte au-dessus de 57. Elle change `Module.devicePixelRatio` puis envoie un événement `resize` : sans cet événement, Unity ne relit pas la résolution.
+- **Optimisations (2026-11-26)**, mesurées dans le navigateur sur ce PC (puce Intel UHD intégrée) :
+
+  | Situation | Avant | Après |
+  |---|---|---|
+  | Écran titre, 1280x720 | 111 images/s | 144 images/s (limite de l'écran) |
+  | Course, 1280x720 | 99 images/s | 144 images/s |
+  | Course, 1920x1080 | — | 92 images/s |
+
+  L'utilisateur voyait 15 images/s sur sa machine. Ce qui a été fait :
+  - **Niveau découpé en carreaux de 80 m** à l'export (`export_unity.decouper`, appelé par `niveau_lagon.py export`) : 25 objets deviennent 298. Unity ne dessine que les carreaux devant la caméra. Les normales d'origine sont gardées, donc pas de raccord visible ;
+  - **le décor ne projette plus d'ombres**, seuls les coureurs le font, sur 35 m (`Ambiance.distanceOmbres`) ;
+  - **sous l'eau, on dessine jusqu'à 160 m seulement** (la brume cache le reste) ; au-dessus, jusqu'à 700 m ;
+  - **shader `CouleursSommets` allégé** : éclairage maison (une seule lumière, diffus adouci + reflet) à la place du « Standard » de Unity ;
+  - **qualité WebGL réglée sur « Medium »** : une lumière, ombres nettes sur une seule cascade, pas de reflets en temps réel.
+- **Ambiance sous l'eau (2026-11-26)** : l'utilisateur avait « l'impression d'être dans le vide ». Désormais :
+  - un fond marin en dégradé avec des rayons de lumière qui tombent de la surface (`Plouf/FondMarin`, matériau `FondMarin`) ;
+  - une brume plus dense, qui teinte aussi ce qui est proche, et un soleil plus bleu ;
+  - le décor qui bleuit avec la profondeur (moins sur les persos, matériau `Coureurs` avec `_TeinteEau` à 0,35) ;
+  - des caustiques qui dansent sur le sable ;
+  - de la « neige marine » : des particules qui flottent autour de la caméra et donnent la sensation de l'eau et de la vitesse.
 - **De Blender à Unity** (depuis `crea/`) :
   ```powershell
   & $blender -b -P outils\animer.py -- tous ..\sae501-unity-anatidae\Assets\Plouf\Modeles            # persos animés + projectiles
   & $blender -b -P outils\animer.py -- crabe ..\sae501-unity-anatidae\Assets\Plouf\Modeles apercus   # un seul perso, avec les images d'aperçu
   & $blender -b -P outils\niveau_lagon.py -- ..\sae501-unity-anatidae\Assets\Plouf export
+  & $blender -b -P outils\niveau_egouts.py -- ..\sae501-unity-anatidae\Assets\Plouf export     # Tout à l'égout (3 s)
   ```
   (`export_unity.py coureurs` est retiré : il réexportait les anciens persos, sans squelette.)
-  Puis, dans Unity : **Plouf > Construire la scène de course**. Ça règle l'import des FBX et crée les matériaux, puis reconstruit la scène et la met en tête du build. On peut le relancer après chaque export.
+  Puis, dans Unity : **Plouf > Construire les scènes de course**. Ça règle l'import des FBX et crée les matériaux, puis reconstruit une scène par circuit et les met dans le build (Volcan Plouf en premier). On peut le relancer après chaque export.
   - Les couleurs sont **cuites dans les sommets** (les dégradés et la nacre de Blender ne passent pas en FBX) : un seul matériau par objet. Les faces transparentes (bulles, verres) sont retirées.
   - En mode `export`, `decor.QUALITE = 0.5` divise par deux les segments du décor. Le sol et l'eau passent sur une grille de 3 m.
   - **Repère** : Unity = (−x, z, −y) par rapport à Blender (`Piste.Convertir`). Les persos regardent vers +Z.
 - **Le jeu** :
   - **Commandes** (borne) : le stick dirige (gauche/droite) et fait monter ou plonger (haut/bas). B1 accélère, B2 freine ou recule, B4 replace sur la piste, B5 capacité, B6 ulti (B3 ne sert plus : le turbo a été retiré le 2026-11-20). Au clavier, J1 joue avec ZQSD/WASD et F G R T Y, J2 avec les flèches et le pavé 1 2 4 5 6.
-  - **Ouvrir le jeu dans Unity** : `Assets/Plouf/Scenes/Course_VolcanPlouf.unity` (double-clic dans la fenêtre Project), puis Play. Si la scène manque ou après un export : menu **Plouf > Construire la scène de course**.
-  - **Écran titre** : les adversaires font la course en fond. START (ou B1) ouvre l'écran de sélection ; START J2 l'ouvre avec le 2e joueur (écran partagé haut/bas).
+  - **Maniabilité** (2026-12-03, l'utilisateur trouvait les persos « super lourds et très durs à faire tourner ») :
+    - le stick est lu **brut** (`GetAxisRaw`) et lissé par `PiloteJoueur.reactivite` (0,12 s jusqu'à plein braquage, retour au neutre 2 fois plus vite). L'Input Manager du toolkit mettait 1 s au clavier ;
+    - `Seabob` : virage 95 → **125°/s** (75 % à l'arrêt, plein dès 6 m/s), adhérence 4 → **7** (ça glisse moins), accélération 15 → **20**, assiette plus vive (5) ; **freiner en tournant** (B2 + stick) fait tourner 1,4 fois plus serré ; caméra un peu plus vive (`souplesse` 6) ;
+    - ces valeurs sont **enregistrées dans les scènes** : après un changement des valeurs par défaut dans le code, relancer **Plouf > Construire les scènes de course** (ou régler dans l'Inspector) ;
+    - testé : les IA font toujours leurs 3 tours sans être replacées (26 à 32 s par tour sur les deux circuits). Reste à le faire valider manette en main.
+  - **Ouvrir le jeu dans Unity** : `Assets/Plouf/Scenes/Course_VolcanPlouf.unity` ou `Course_ToutALEgout.unity` (double-clic dans la fenêtre Project), puis Play. Si une scène manque ou après un export : menu **Plouf > Construire les scènes de course**.
+  - **Écran titre** : les adversaires font la course en fond. START (ou B1) ouvre l'écran de sélection ; START J2 l'ouvre avec le 2e joueur (écran partagé haut/bas). Le stick gauche / droite change de circuit (« CIRCUIT : … » sous le titre).
   - **Écran de sélection des persos** (`Scripts/Interface/SelectionPersos.cs`, ajouté le 2026-11-20) :
     - 6 cartes (3 x 2), avec un portrait de chaque perso sur son seabob, pris en direct sur les modèles du jeu à la première ouverture ;
     - un panneau par joueur : grand aperçu 3D animé (avec la gelée, il tourne, rebondit quand on change de perso, fait son ulti quand on valide), nom, capacité et ulti (`TexteCapacite` / `TexteUlti` de chaque capacité) ;
@@ -374,6 +447,7 @@ Tout se génère en ligne de commande avec **Blender 5.2** (moteur EEVEE). L'ex�
 | `generer.py` | point d'entrée pour les persos et le seabob |
 | `decor.py` | décor des niveaux (coraux, algues, rochers, maisons, canard, poissons, bulles, rayons de lumière ; et pour les tropiques : palmiers, buissons, tortue, paillote, nuages, éclaboussures, sillage d'écume, anémones lumineuses, bouées-anneaux) regroupé avec la classe `Lot` |
 | `niveau.py` | le circuit Récif Bonbon : tracé, piste, départ, turbos, perles, décor, coureurs et vues |
+| `niveau_egouts.py` | le circuit Tout à l'égout : tracé relevé sur la photo, canal, tuyaux, cuvette, salle de bain, gameplay et vues (`rapide` et `export` comme pour `niveau_lagon.py`) |
 | `niveau_lagon.py` | le circuit Volcan Plouf : tracé 3D, relief, eau, piste de sable, volcan, île, décor, coureurs et vues (`rapide` en 3e argument : 960x540, 16 échantillons, pour caler les caméras ; `export` comme vue : FBX et JSON pour Unity) |
 | `export_unity.py` | export vers Unity : couleurs cuites dans les sommets, un seul matériau, FBX (utilisé par `animer.py` et `niveau_lagon.py`) |
 | `animer.py` | persos animés pour le jeu : squelette, pose sur le seabob, animations Rouler / Capacite / Ulti / Touche, FBX et projectiles ; `apercus` en 3e argument pour les images |
@@ -396,6 +470,7 @@ $blender = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
 & $blender -b -P outils\generer.py -- seabob-seul seabob       # le seabob seul
 & $blender -b -P outils\niveau.py -- niveaux\recif-bonbon plan,aerienne,course,village
 & $blender -b -P outils\niveau_lagon.py -- niveaux\volcan-plouf plan,aerienne,lagon,saut,faille
+& $blender -b -P outils\niveau_egouts.py -- niveaux\tout-a-l-egout plan,aerienne,cuvette,chute,egout,tuyau   # 1 min 40
 [Environment]::CurrentDirectory = $PWD.Path   # sinon System.Drawing lit les chemins relatifs depuis un autre dossier
 .\outils\planche_seabob.ps1 -Persos persos -Sortie seabob\seabob_prises.png
 .\outils\hud.ps1 -Image niveaux\recif-bonbon\vue_course.png -Reperes niveaux\recif-bonbon\plan_reperes.json -Sortie niveaux\recif-bonbon\vue_course_hud.png
@@ -442,7 +517,9 @@ Pour suivre l'avancement d'un long rendu, lancer Blender avec `Start-Process ...
    - confirmer que le « smack » du blobfish est bien un bisou ;
    - valider les poignées au bout des ailerons du seabob ;
    - valider le niveau Récif Bonbon et son nom ;
-   - valider le niveau Volcan Plouf et son nom.
+   - valider le niveau Volcan Plouf et son nom ;
+   - valider le niveau Tout à l'égout et son nom ;
+   - le 3e tracé (`sae501/Tracé/IMG_9646.jpg`) sera un **grand aquarium public qu'on visite** (pas un aquarium de salon : un premier essai dans ce sens a été abandonné le 2026-12-03, le brouillon `crea/outils/niveau_aquarium.py` n'est pas dans Git) ; à préciser avec l'utilisateur : où on court (dans les bassins ou dans les couloirs), tunnel de verre, salles à montrer.
 2. Le **prototype Unity** de Volcan Plouf tourne et il est **en ligne** sur `gestion.sae501.lbalocchi.fr/jeu/` (voir « Mettre le jeu en ligne ») ; à faire tester par l'équipe. Il reste à :
    - jouer une course entière sur la version en ligne : à l'arrivée, les QR codes doivent s'afficher et la partie doit apparaître dans `/admin/` ;
    - envoyer un vrai avis depuis un téléphone (il doit arriver sur Discord) et se connecter à `/admin/` ;

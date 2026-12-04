@@ -140,6 +140,89 @@ def fusionner(objets, nom):
     return obj
 
 
+def decouper(objets, taille=80.0, minimum=4000):
+    """
+    Découpe les gros objets (plus de 'minimum' triangles) en carreaux de 'taille' m vus de dessus.
+    Unity ne dessine que les objets que la caméra voit : un seul objet « Coraux » qui couvre tout le circuit
+    est dessiné en entier dès qu'un bout est visible ; en carreaux, seuls ceux devant la caméra le sont.
+    Les normales d'origine sont gardées (pas de raccord visible entre deux carreaux), les couleurs aussi.
+    Les carreaux s'appellent « <nom> #<n> ». Renvoie la nouvelle liste d'objets.
+    """
+    import numpy as np
+    res = []
+    for o in objets:
+        me = o.data
+        nf = len(me.polygons)
+        if o.type != "MESH" or nf == 0:
+            res.append(o)
+            continue
+        total = np.empty(nf, dtype=np.int64)
+        me.polygons.foreach_get("loop_total", total)
+        if int((total - 2).sum()) < minimum:
+            res.append(o)
+            continue
+        nl, nv = len(me.loops), len(me.vertices)
+        debut = np.empty(nf, dtype=np.int64)
+        me.polygons.foreach_get("loop_start", debut)
+        lisse = np.empty(nf, dtype=bool)
+        me.polygons.foreach_get("use_smooth", lisse)
+        centres = np.empty(nf * 3)
+        me.polygons.foreach_get("center", centres)
+        sommets_boucle = np.empty(nl, dtype=np.int64)
+        me.loops.foreach_get("vertex_index", sommets_boucle)
+        co = np.empty(nv * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        normales = np.empty(nl * 3)
+        me.corner_normals.foreach_get("vector", normales)
+        normales = normales.reshape(-1, 3)
+        attr = me.color_attributes.get("Col")
+        couleurs, par_sommet = None, False
+        if attr is not None:
+            par_sommet = attr.domain == "POINT"
+            couleurs = np.empty((nv if par_sommet else nl) * 4, dtype=np.float32)
+            attr.data.foreach_get("color", couleurs)
+            couleurs = couleurs.reshape(-1, 4)
+
+        mw = np.array(o.matrix_world)
+        centres = centres.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+        cles = np.floor(centres[:, :2] / taille).astype(np.int64)
+        _uniques, carreau = np.unique(cles, axis=0, return_inverse=True)
+        carreau = carreau.ravel()
+        face_de_boucle = np.repeat(np.arange(nf), total)   # les boucles sont rangées face par face
+
+        for t in range(int(carreau.max()) + 1):
+            faces = np.nonzero(carreau == t)[0]
+            if len(faces) == 0:
+                continue
+            boucles = np.nonzero(carreau[face_de_boucle] == t)[0]
+            utilises, nouvel_index = np.unique(sommets_boucle[boucles], return_inverse=True)
+            m = bpy.data.meshes.new(f"{o.name} #{t}")
+            m.vertices.add(len(utilises))
+            m.vertices.foreach_set("co", co[utilises].ravel())
+            m.loops.add(len(boucles))
+            m.loops.foreach_set("vertex_index", nouvel_index.ravel())
+            m.polygons.add(len(faces))
+            nb = total[faces]
+            m.polygons.foreach_set("loop_start", np.concatenate(([0], np.cumsum(nb)[:-1])))
+            m.polygons.foreach_set("loop_total", nb)
+            m.polygons.foreach_set("use_smooth", lisse[faces])
+            m.update(calc_edges=True)
+            if couleurs is not None:
+                a = m.color_attributes.new("Col", "FLOAT_COLOR", "POINT" if par_sommet else "CORNER")
+                a.data.foreach_set("color", (couleurs[utilises] if par_sommet else couleurs[boucles]).ravel())
+                m.color_attributes.active_color = a
+            m.normals_split_custom_set([tuple(n) for n in normales[boucles]])
+            for mat in me.materials:
+                m.materials.append(mat)
+            obj = bpy.data.objects.new(m.name, m)
+            bpy.context.scene.collection.objects.link(obj)
+            obj.matrix_world = o.matrix_world
+            res.append(obj)
+        bpy.data.objects.remove(o, do_unlink=True)
+    return res
+
+
 def triangles(objets):
     return sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objets)
 

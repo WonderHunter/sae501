@@ -3,11 +3,17 @@ using UnityEngine;
 
 namespace Plouf
 {
-    // Données exportées par crea/outils/niveau_lagon.py (mode "export"), en coordonnées Blender.
+    // Données exportées par les scripts des niveaux (crea/outils/niveau_lagon.py, niveau_egouts.py, mode "export"),
+    // en coordonnées Blender.
     [Serializable] public class ZoneDonnees { public string nom; public float debut, fin; }
     [Serializable] public class AnneauDonnees { public float[] centre, direction; public float rayon; }
     [Serializable] public class FlecheDonnees { public float[] centre, direction; public float longueur; }
     [Serializable] public class GeyserDonnees { public float[] pied; public float hauteur; }
+    /// <summary>Courant le long de la piste entre deux avancements (m/s) ; « chasse » : seulement pendant la chasse d'eau.</summary>
+    [Serializable] public class CourantDonnees { public float debut, fin, force; public bool chasse; }
+    /// <summary>Brume d'un milieu (égouts, tuyau, cuvette) : sous l'eau et au-dessus.</summary>
+    [Serializable] public class AmbianceDonnees { public string nom, eau, air; public float densite, densite_air; }
+    [Serializable] public class ChasseDonnees { public float periode, duree; }
 
     [Serializable]
     public class DonneesPiste
@@ -19,9 +25,19 @@ namespace Plouf
         public ZoneDonnees[] zones;
         public AnneauDonnees[] anneaux;
         public AnneauDonnees cerceau;
+        public bool tremplin = true;         // tremplin sous le cerceau (Volcan Plouf)
         public FlecheDonnees[] fleches;
         public float[] perles;
-        public GeyserDonnees geyser;
+        public GeyserDonnees geyser;         // absent : pas de geyser
+        // niveaux à plusieurs hauteurs d'eau (absents : la mer à 0 partout)
+        public float[] surfaces;             // hauteur de l'eau à chaque point du tracé
+        public int[] milieux;                // milieu à chaque point (indice dans ambiances)
+        public AmbianceDonnees[] ambiances;
+        public CourantDonnees[] courants;
+        public ChasseDonnees chasse;         // chasse d'eau : toutes les « periode » s, pendant « duree » s
+        public float[] tourbillon;
+
+        public bool AGeyser => geyser != null && geyser.pied != null && geyser.pied.Length == 3;
     }
 
     /// <summary>Le tracé de la course : centre de la piste, direction, avancement le long du tour.</summary>
@@ -144,6 +160,58 @@ namespace Plouf
             foreach (var z in Donnees.zones)
                 if (f >= z.debut && f < z.fin) return z.nom;
             return Donnees.zones[0].nom;
+        }
+
+        int Indice(float s, int n) => Mathf.RoundToInt(Boucler(s) / Pas) % n;
+
+        /// <summary>Hauteur de l'eau (y) à l'avancement s : la mer à 0 sur Volcan Plouf ; égouts, cuvette ou tuyaux pleins ailleurs.</summary>
+        public float Surface(float s)
+        {
+            var t = Donnees.surfaces;
+            return t == null || t.Length == 0 ? Seabob.NiveauMer : t[Indice(s, t.Length)];
+        }
+
+        /// <summary>Brume du milieu où l'on est (null : celle réglée dans Ambiance).</summary>
+        public AmbianceDonnees Ambiance(float s)
+        {
+            var m = Donnees.milieux;
+            var a = Donnees.ambiances;
+            if (m == null || m.Length == 0 || a == null || a.Length == 0) return null;
+            return a[Mathf.Clamp(m[Indice(s, m.Length)], 0, a.Length - 1)];
+        }
+
+        /// <summary>La chasse d'eau est tirée (toutes les « periode » secondes, pendant « duree »).</summary>
+        public bool ChasseEnCours
+        {
+            get
+            {
+                var c = Donnees.chasse;
+                return c != null && c.periode > 0f && Mathf.Repeat(Time.time, c.periode) > c.periode - c.duree;
+            }
+        }
+
+        /// <summary>Force du courant (m/s, dans le sens de la piste) à l'avancement s.</summary>
+        public float Courant(float s)
+        {
+            var liste = Donnees.courants;
+            if (liste == null) return 0f;
+            s = Boucler(s);
+            bool chasse = ChasseEnCours;
+            float f = 0f;
+            foreach (var c in liste)
+                if (s >= c.debut && s < c.fin && (!c.chasse || chasse)) f += c.force;
+            return f;
+        }
+
+        bool chasseAvant;
+
+        void Update()
+        {
+            // la chasse d'eau part : on prévient les joueurs
+            bool chasse = ChasseEnCours;
+            if (chasse && !chasseAvant && Course.Instance != null && Course.Instance.coureurs != null)
+                foreach (var c in Course.Instance.coureurs) Course.Instance.Annoncer(c, "CHASSE D'EAU !");
+            chasseAvant = chasse;
         }
 
         void OnDrawGizmos()

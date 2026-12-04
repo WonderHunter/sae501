@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Volcan Plouf</title>
+  <!-- Page de la version en ligne (menu Plouf > Exporter la version web) : le jeu en 16:9 au centre de la fenêtre -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #1A0B4C; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; color: #fff; }
+    #cadre { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #000; box-shadow: 0 0 40px rgba(0, 0, 0, 0.6); }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #2379AE; outline: none; }
+    #chargement { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                  background: linear-gradient(135deg, #1A0B4C, #48238A); }
+    #chargement h1 { margin: 0 0 24px; font-size: 6vmin; color: #FFE500; font-weight: 900; letter-spacing: 1px; text-shadow: 0 4px 0 #1A0B4C; }
+    #barre { width: 50%; height: 22px; border-radius: 11px; background: rgba(255, 255, 255, 0.18); overflow: hidden; border: 3px solid #fff; }
+    #plein { width: 0; height: 100%; background: #0FCFFE; transition: width 0.2s; }
+    #message { margin-top: 16px; font-size: 2.2vmin; opacity: 0.85; }
+    #aide { position: fixed; left: 12px; bottom: 10px; font-size: 13px; line-height: 1.5; opacity: 0.75; max-width: 46vw; z-index: 2; }
+    #plein-ecran { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); padding: 5px 12px; border: 2px solid #FFE500; border-radius: 10px;
+                   background: #48238A; color: #FFE500; font-weight: 700; font-size: 13px; cursor: pointer; opacity: 0.35; transition: opacity 0.2s; }
+    #plein-ecran:hover { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="cadre">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="chargement">
+      <h1>VOLCAN PLOUF</h1>
+      <div id="barre"><div id="plein"></div></div>
+      <div id="message">Chargement du lagon…</div>
+    </div>
+  </div>
+  <div id="aide">
+    <b>J1</b> : ZQSD diriger / monter / plonger · F accélérer · G freiner · R se replacer · T capacité · Y ulti · X start<br>
+    <b>J2</b> : flèches · pavé 1 accélérer · pavé 2 freiner · pavé 4 se replacer · pavé 5 capacité · pavé 6 ulti · pavé 0 start
+  </div>
+  <button id="plein-ecran">Plein écran</button>
+  <script>
+    var cadre = document.querySelector("#cadre");
+    var canvas = document.querySelector("#unity-canvas");
+    // le jeu garde le format 16:9 de la borne, aussi grand que possible dans la fenêtre
+    function ajuster() {
+      var l = window.innerWidth, h = window.innerHeight;
+      if (l / h > 16 / 9) l = h * 16 / 9; else h = l * 9 / 16;
+      cadre.style.width = Math.floor(l) + "px";
+      cadre.style.height = Math.floor(h) + "px";
+    }
+    window.addEventListener("resize", ajuster);
+    ajuster();
+
+    var config = {
+      dataUrl: "Build/{{{ DATA_FILENAME }}}",
+      frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_WASM
+      codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#endif
+#if MEMORY_FILENAME
+      memoryUrl: "Build/{{{ MEMORY_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+      symbolsUrl: "Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+      productName: "Volcan Plouf",
+      productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+      devicePixelRatio: 1   // gros niveau : on reste en 1 pixel par pixel pour garder de la fluidité
+    };
+
+    var script = document.createElement("script");
+    script.src = "Build/{{{ LOADER_FILENAME }}}";
+    script.onload = function () {
+      createUnityInstance(canvas, config, function (avance) {
+        document.querySelector("#plein").style.width = (100 * avance) + "%";
+      }).then(function (instance) {
+        window.ploufInstance = instance;   // pour régler ou vérifier à la main depuis la console du navigateur
+        document.querySelector("#chargement").style.display = "none";
+        document.querySelector("#aide").style.display = "none";   // le jeu affiche ses propres commandes
+        canvas.focus();
+        document.querySelector("#plein-ecran").onclick = function () { instance.SetFullscreen(1); };
+
+        // résolution qui s'adapte : si la machine rame (moins de 40 images/s), le jeu dessine moins de pixels
+        // (l'image est agrandie, un peu moins nette) ; il remonte quand ça va mieux
+        var echelle = 1, images = 0, depuis = performance.now();
+        function compter(t) {
+          images++;
+          var duree = t - depuis;
+          if (duree > 2500) {
+            var fps = images * 1000 / duree;
+            var avant = echelle;
+            if (fps < 40 && echelle > 0.5) echelle = Math.max(0.5, echelle - 0.15);
+            else if (fps > 57 && echelle < 1) echelle = Math.min(1, echelle + 0.1);
+            if (echelle !== avant) {
+              instance.Module.devicePixelRatio = echelle;
+              window.dispatchEvent(new Event("resize"));   // Unity ne relit la résolution qu'à un changement de taille
+            }
+            window.ploufFps = Math.round(fps);
+            window.ploufEchelle = echelle;
+            images = 0;
+            depuis = t;
+          }
+          requestAnimationFrame(compter);
+        }
+        requestAnimationFrame(compter);
+      }).catch(function (erreur) {
+        document.querySelector("#message").textContent = "Le jeu n'a pas pu démarrer : " + erreur;
+      });
+    };
+    document.body.appendChild(script);
+    // un clic sur le jeu lui redonne le clavier
+    canvas.addEventListener("click", function () { canvas.focus(); });
+  </script>
+</body>
+</html>

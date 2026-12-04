@@ -8,6 +8,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Plouf/Scenes/Course_VolcanPlouf.unity
     guid: 3aef301b99ee7ff4392c90df1b2c6161
+  - enabled: 1
+    path: Assets/Plouf/Scenes/Course_ToutALEgout.unity
+    guid: e742d53af8c051d4eb5166b3fcf80e3c
   - enabled: 0
     path: Assets/Anatidae/Anatidae Welcome.unity
     guid: 9fc0d4010bbf28b4594072e72b8655ab

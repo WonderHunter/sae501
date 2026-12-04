@@ -26,7 +26,9 @@ Material:
     m_Ints: []
     m_Floats:
     - _Brillance: 0.08
+    - _Caustiques: 0.4
     - _Emission: 2.5
+    - _TeinteEau: 1
     m_Colors: []
   m_BuildTextureStacks: []
   m_AllowLocking: 1

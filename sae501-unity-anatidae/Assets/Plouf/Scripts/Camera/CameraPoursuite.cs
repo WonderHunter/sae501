@@ -10,13 +10,15 @@ namespace Plouf
         public float distance = 7f;
         public float hauteur = 2.6f;
         public float regardDevant = 6f;
-        public float souplesse = 5f;
+        public float souplesse = 6f;
         public float champ = 62f;
         public float champTurbo = 74f;
         [Tooltip("Ce qui bloque la caméra (le sol)")]
         public LayerMask obstacles = 1;
 
         public Camera Camera { get; private set; }
+        /// <summary>Le coureur suivi (pour savoir dans quelle eau est la caméra).</summary>
+        public Coureur Coureur { get; private set; }
         Seabob seabob;
 
         void Awake() => Camera = GetComponent<Camera>();
@@ -25,6 +27,7 @@ namespace Plouf
         {
             cible = nouvelleCible;
             seabob = cible != null ? cible.GetComponent<Seabob>() : null;
+            Coureur = cible != null ? cible.GetComponent<Coureur>() : null;
             if (immediat && cible != null) Placer(1f, 1f);
         }
 

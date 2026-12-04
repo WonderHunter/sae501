@@ -16,15 +16,17 @@ namespace Plouf
         [Header("Vitesse (m/s)")]
         public float vitesseMax = 22f;
         public float vitesseTurbo = 34f;
-        public float acceleration = 15f;
+        public float acceleration = 20f;
         public float freinage = 26f;
         public float vitesseArriere = 6f;
 
         [Header("Maniabilité")]
-        public float virage = 95f;          // degrés par seconde
+        public float virage = 125f;         // degrés par seconde
+        [Tooltip("On tourne plus serré en freinant (B2 + stick)")]
+        public float virageFrein = 1.4f;
         public float assietteMax = 40f;     // angle maximal pour piquer ou remonter
-        public float vitesseAssiette = 3.5f;
-        public float adherence = 4f;        // à quel point la trajectoire suit le nez
+        public float vitesseAssiette = 5f;
+        public float adherence = 7f;        // à quel point la trajectoire suit le nez (plus bas = ça glisse)
         public float graviteAir = 20f;
 
         [Header("Visuel")]
@@ -40,6 +42,9 @@ namespace Plouf
         [NonSerialized] public float FacteurVitesse = 1f;
         [NonSerialized] public bool Etourdi;        // touché par une capacité : il part en toupie et ne répond plus
         [NonSerialized] public bool Colle;          // collé sur place (bisou du blobfish)
+        // écrits par Coureur selon l'endroit de la piste : hauteur de l'eau (égouts, cuvette, tuyaux pleins) et courant
+        [NonSerialized] public float NiveauEau = NiveauMer;
+        [NonSerialized] public Vector3 Courant;
 
         public bool Entrave => Etourdi || Colle;
 
@@ -138,7 +143,7 @@ namespace Plouf
             float dt = Time.fixedDeltaTime;
             Vector3 position = corps.position;
             bool etaitEnLAir = EnLAir;
-            bool dansLEau = position.y < NiveauMer + 0.15f;
+            bool dansLEau = position.y < NiveauEau + 0.15f;
             EnLAir = !dansLEau && !AuSol;
             var v = corps.linearVelocity;
 
@@ -165,7 +170,8 @@ namespace Plouf
 
             // direction
             float sens = vitesseAvant < -0.5f ? -1f : 1f;
-            float maniabilite = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(Mathf.Abs(vitesseAvant) / 8f));
+            float maniabilite = Mathf.Lerp(0.75f, 1f, Mathf.Clamp01(Mathf.Abs(vitesseAvant) / 6f));
+            if (frein && vitesseAvant > 1f) maniabilite *= virageFrein;
             lacet += direction * virage * maniabilite * (EnLAir ? 0.6f : 1f) * sens * dt;
 
             // assiette : on pique et on remonte sous l'eau, le nez suit la trajectoire en l'air
@@ -178,7 +184,7 @@ namespace Plouf
             else
             {
                 assietteCible = profondeur * assietteMax;
-                if (position.y > NiveauMer - 0.8f) assietteCible = Mathf.Min(assietteCible, 8f);  // à la surface, on reste sur l'eau
+                if (position.y > NiveauEau - 0.8f) assietteCible = Mathf.Min(assietteCible, 8f);  // à la surface, on reste sur l'eau
                 if (AuSol && assietteCible < 0f) assietteCible *= 0.3f;
             }
             assiette = Mathf.Lerp(assiette, assietteCible, 1f - Mathf.Exp(-vitesseAssiette * dt));
@@ -188,12 +194,12 @@ namespace Plouf
 
             if (dansLEau)
             {
-                var voulu = avant * vitesseAvant;
+                var voulu = avant * vitesseAvant + (Entrave ? Vector3.zero : Courant);
                 v = Vector3.Lerp(v, voulu, 1f - Mathf.Exp(-adherence * dt));
                 // la surface fait plafond, sauf si on remonte très vite (on jaillit) ou qu'on glisse sur un tremplin
                 bool libre = AuSol || Time.time < tremplinJusqua || v.y > 7f;
-                if (!libre && position.y > NiveauMer - 0.1f && v.y > 0f)
-                    v.y = Mathf.Min(v.y, (NiveauMer - 0.1f - position.y) * 6f);
+                if (!libre && position.y > NiveauEau - 0.1f && v.y > 0f)
+                    v.y = Mathf.Min(v.y, (NiveauEau - 0.1f - position.y) * 6f);
                 if (etaitEnLAir && v.y < -2f)
                 {
                     Plouf?.Invoke(-v.y);
@@ -233,7 +239,7 @@ namespace Plouf
             if (bulles != null)
             {
                 var em = bulles.emission;
-                bool sousLEau = transform.position.y < NiveauMer - 0.5f;
+                bool sousLEau = transform.position.y < NiveauEau - 0.5f;
                 em.rateOverTime = sousLEau ? 8f + Mathf.Abs(vitesseAvant) * (EnTurbo ? 4f : 2f) : 0f;
                 var em2 = ecume.emission;
                 em2.rateOverTime = (!sousLEau && !EnLAir && Mathf.Abs(vitesseAvant) > 3f) ? 30f : 0f;
