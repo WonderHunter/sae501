@@ -11,23 +11,23 @@ namespace Plouf
     {
         public Mesh perle;
 
-        static readonly float[] Tirs = { 0.35f, 0.55f, 0.75f, 0.95f, 1.15f, 1.35f };   // = TIRS_HUITRE dans animer.py
+        static readonly float[] Tirs = { 0.42f, 0.56f, 0.7f, 0.84f, 0.98f, 1.12f };   // = HUITRE_TIRS de la page 3D (personnages.js)
 
         public override string NomCapacite => "REFERMÉE";
         public override string NomUlti => "PERLES";
         public override string TexteCapacite => "Se referme 3 s : plus rien ne l'atteint.";
         public override string TexteUlti => "Une salve de 6 perles droit devant (stick vers soi : derrière).";
 
-        protected override IEnumerator DeroulerCapacite()   // animation de 3 s
+        protected override IEnumerator DeroulerCapacite()   // animation de 3,5 s (page 3D) : fermée à 0,16 s, rouverte à 3,1 s
         {
-            statut.Proteger(2.9f);
-            yield return A(0.12f);
+            statut.Proteger(2.95f);
+            yield return A(0.16f);
             Crier("CLAP !", Color.white, Ui.Violet, 1.1f);
             if (gelee != null) gelee.Choc(Vector3.down, 0.5f);
-            yield return A(3f);
+            yield return A(3.5f);
         }
 
-        protected override IEnumerator DeroulerUlti(float visee)   // animation de 2 s
+        protected override IEnumerator DeroulerUlti(float visee)   // animation de 1,9 s (page 3D)
         {
             var langue = Os("Langue_1");
             foreach (var tir in Tirs)
@@ -40,7 +40,7 @@ namespace Plouf
                 p.rayon = 1f;
                 p.Touche = c => Frapper(c, 0.6f, dir * 4f + Vector3.up * 2f, cri: "PLOC !");
             }
-            yield return A(2f);
+            yield return A(1.9f);
         }
 
         public override bool IAVeutCapacite() => Adversaire(6f, -1f) != null;

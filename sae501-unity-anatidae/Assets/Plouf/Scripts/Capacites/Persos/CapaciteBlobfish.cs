@@ -17,16 +17,16 @@ namespace Plouf
         public override string TexteCapacite => "Se met en boule 3 s : plus rien ne l'atteint.";
         public override string TexteUlti => "Un gros bisou baveux à tête chercheuse qui colle l'adversaire sur place.";
 
-        protected override IEnumerator DeroulerCapacite()   // animation de 3 s
+        protected override IEnumerator DeroulerCapacite()   // animation de 3,5 s (page 3D) : en boule de 0,3 s à 3,05 s
         {
-            statut.Proteger(2.9f);
+            statut.Proteger(3f);
             Crier("BLOB !", Ui.Rose, Color.white, 1.1f);
-            yield return A(3f);
+            yield return A(3.5f);
         }
 
-        protected override IEnumerator DeroulerUlti(float visee)   // animation de 1,3 s, le bisou part à 0,45 s
+        protected override IEnumerator DeroulerUlti(float visee)   // animation de 2 s (page 3D) : les lèvres sont au plus gros à 0,6 s, SMACK à 1 s
         {
-            yield return A(0.45f);
+            yield return A(0.6f);
             Crier("MWAAAH !", Ui.Rose, Color.white, 1.1f);
             if (gelee != null) gelee.Recul(0.6f);
             var cible = Adversaire(70f, 0.35f);
@@ -44,7 +44,7 @@ namespace Plouf
             {
                 if (Frapper(c, 0f, Vector3.zero, colle: dureeColle, cri: "SMACK !", vitesseGardee: 0.1f)) Effets.Bave(c.transform, dureeColle);
             };
-            yield return A(1.3f);
+            yield return A(2f);
         }
 
         public override bool IAVeutCapacite() => Adversaire(6f, -1f) != null;

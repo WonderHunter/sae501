@@ -35,15 +35,19 @@ CREA = os.path.dirname(ICI)
 FPS = AN.FPS
 CLIPS = ["Rouler", "Capacite", "Ulti", "Touche"]
 BOUCLE = {"Rouler"}
-CIBLE_SEABOB = 800   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 3 000 à 4 000)
+CIBLE_SEABOB = 1200   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 7 000)
+MINIMUM_PIECE = 160   # une pièce allégée garde au moins ce nombre de triangles (les yeux restent ronds)
+ANGLE_LISSAGE = 40   # degrés : après allègement, ombrage lisse sauf sur les arêtes plus vives que ça
 
 # Réglages par perso. Coordonnées de la page (three.js : y vers le haut, avant = +z).
 #   racine  : nom du nœud racine du perso dans la page
 #   centre  : centre du corps dans la page ; rayon : son rayon -> mis à l'échelle de l'ancien perso (rayon_jeu)
+#   place   : où va ce centre dans le repère du jeu (Blender : z vers le haut, avant = -Y), comme l'ancien perso
 #   os      : pivots de la page -> noms d'os du jeu (Unity / Gelee les cherchent par leur nom) ; les autres gardent leur nom
 #   exclure : pièces retirées (projectiles et effets que Unity fait lui-même)
 #   repos   : (clip, instant) où le perso est au repos : c'est la pose de référence du squelette
 #   cible   : triangles visés pour le perso ; minimums : pièces qui gardent au moins ce nombre de triangles
+#   unity   : durées de Capacite / Ulti attendues par le script Unity du perso (à changer ensemble)
 CONFIG = {
     "poisson-globe": dict(
         racine="poisson_globe", centre=(0, 0.5, 0), rayon=0.42, rayon_jeu=1.0,
@@ -51,7 +55,23 @@ CONFIG = {
             "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D", "oeil_G": "Oeil_G", "oeil_D": "Oeil_D",
             "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunette_G": "Lunette_G", "lunette_D": "Lunette_D"},
         exclure=("piquant_tire_", "bouclier"), repos=("Touche", 0.0),
-        cible=2600, minimums={"epines": 900}),
+        cible=6000, minimums={"epines": 1800}, unity={"Capacite": 3.0, "Ulti": 1.8}),
+    "blobfish": dict(
+        racine="blobfish", centre=(0, 0.34, 0), rayon=0.5, rayon_jeu=1.05, place=(0, 0.05, -0.5),
+        os={"blobfish": "Racine", "deplacement": "Centre", "corps": "Corps", "nez_rig": "Nez", "levres_rig": "Levres",
+            "bouche": "Bouche", "queue": "Queue", "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D",
+            "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
+            "oeil_G_paupiere": "Paupiere_G", "oeil_D_paupiere": "Paupiere_D", "bandeau_rig": "Bandeau"},
+        exclure=(), repos=("Touche", 0.0),
+        cible=6000, minimums={}, unity={"Capacite": 3.5, "Ulti": 2.0}),
+    "huitre": dict(
+        racine="huitre", centre=(0, 0.21, 0), rayon=0.5, rayon_jeu=1.2, place=(0, 0, -1.0),
+        os={"huitre": "Racine", "deplacement": "Centre", "corps": "Corps", "coquille_haut": "Couvercle",
+            "langue_rig": "Langue_1", "perle": "Perle", "oeil_G": "Oeil_G", "oeil_D": "Oeil_D",
+            "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "oeil_G_paupiere": "Paupiere_G", "oeil_D_paupiere": "Paupiere_D",
+            "sourcil_G": "Sourcil_G", "sourcil_D": "Sourcil_D"},
+        exclure=("perle_tiree_",), repos=("Touche", 0.0),
+        cible=6000, minimums={"perle": 300}, unity={"Capacite": 3.5, "Ulti": 1.9}),
 }
 
 
@@ -286,8 +306,9 @@ def cuire_page(o):
     col.data.foreach_set("color", couleurs.ravel())
 
 
-def alleger(objets, cible, minimum=40, minimums=None):
-    """Decimate (collapse) objet par objet : les couleurs des coins suivent ; les petites pièces gardent leur forme."""
+def alleger(objets, cible, minimum=MINIMUM_PIECE, minimums=None):
+    """Decimate (collapse) objet par objet : les couleurs des coins suivent ; les petites pièces gardent leur forme.
+    Les pièces allégées sont ensuite lissées (sinon elles paraissent facettées), sauf leurs arêtes vives."""
     minimums = minimums or {}
     total = E.triangles(objets)
     if total <= cible:
@@ -305,6 +326,14 @@ def alleger(objets, cible, minimum=40, minimums=None):
         o.select_set(True)
         bpy.context.view_layer.objects.active = o
         bpy.ops.object.modifier_apply(modifier=mod.name)
+        try:
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        except Exception:
+            pass
+        try:
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(ANGLE_LISSAGE))
+        except Exception:
+            o.data.shade_smooth()
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +370,7 @@ def traiter(nom, dossier_unity, glb):
     cx, cy, cz = cfg["centre"]
     porteur = bpy.data.objects.new("Page3D", None)
     scene.collection.objects.link(porteur)
-    porteur.matrix_world = Matrix.Scale(s, 4) @ Matrix.Translation(Vector((-cx, cz, -cy)))
+    porteur.matrix_world = Matrix.Translation(Vector(cfg.get("place", (0, 0, 0)))) @ Matrix.Scale(s, 4) @ Matrix.Translation(Vector((-cx, cz, -cy)))
     racine.parent = porteur
     racine.matrix_parent_inverse = Matrix.Identity(4)
     if racine.name in repos:
@@ -356,17 +385,24 @@ def traiter(nom, dossier_unity, glb):
             o = o.parent
         return nom_os[o.name] if o is not None else nom_os[racine.name]
 
+    pieces = [o for o in tous if o.type == "MESH"]
+    suivis = noeuds + [o for o in pieces if o.name not in nom_os]
+
+    def proprietaire(o):
+        while o is not None and o.name not in nom_os:
+            o = o.parent
+        return o.name if o is not None else racine.name
+    proprio = {o.name: proprietaire(o) for o in pieces}
+    lien_pieces = {o.name: nom_os[proprio[o.name]] for o in pieces}
+
     # pose de référence
     clip_repos, t_repos = cfg["repos"]
     jouer(tous, table, repos, clip_repos)
     pl = plage(table, clip_repos)
     aller((pl[0] if pl else 0) + t_repos * FPS)
-    W0 = {o.name: o.matrix_world.copy() for o in noeuds}
-    pieces = [o for o in tous if o.type == "MESH"]
-    monde_pieces = {o.name: o.matrix_world.copy() for o in pieces}
-    lien_pieces = {o.name: os_de(o if o.name in nom_os else o.parent) for o in pieces}
+    ref = {o.name: o.matrix_world.copy() for o in suivis}
 
-    # les 4 clips, image par image : matrice monde de chaque nœud
+    # les 4 clips, image par image : matrice monde de chaque nœud (et de chaque pièce)
     images = {}
     for clip in CLIPS:
         pl = plage(table, clip)
@@ -378,9 +414,35 @@ def traiter(nom, dossier_unity, glb):
         liste = []
         for f in range(n + 1):
             aller(pl[0] + f)
-            liste.append({o.name: o.matrix_world.copy() for o in noeuds})
+            liste.append({o.name: o.matrix_world.copy() for o in suivis})
         images[clip] = liste
         print(f"CLIP {nom} {clip} {n / FPS:.2f} s", flush=True)
+
+    # une pièce cachée au repos (réduite presque à rien, comme la bave ou la bouche ouverte) est prise à l'image
+    # où son pivot est le plus grand : sinon sa forme serait écrasée en un point dans le modèle
+    def taille(M):
+        return min(M.to_scale())
+    choix = {}
+    for o in noeuds:
+        if taille(ref[o.name]) >= 0.05:
+            continue
+        meilleur = max(((c, k) for c in images for k in range(len(images[c]))), key=lambda ck: taille(images[ck[0]][ck[1]][o.name]), default=None)
+        if meilleur is not None:
+            choix[o.name] = meilleur
+            print(f"PIECE CACHEE {o.name} : prise dans {meilleur[0]} à {meilleur[1] / FPS:.2f} s", flush=True)
+
+    def instant(nom_noeud):
+        """Les matrices de l'image de référence du nœud (et de tout ce qui lui appartient)."""
+        nn = nom_noeud
+        while nn not in choix:
+            parent = next((o.parent for o in noeuds if o.name == nn), None)
+            if parent is None or parent.name not in nom_os:
+                return ref
+            nn = parent.name
+        c, k = choix[nn]
+        return images[c][k]
+    W0 = {o.name: instant(o.name)[o.name].copy() for o in noeuds}
+    monde_pieces = {o.name: instant(proprio[o.name])[o.name].copy() for o in pieces}
     for o in tous:
         if o.animation_data is not None:
             o.animation_data.action = None
@@ -494,9 +556,9 @@ def traiter(nom, dossier_unity, glb):
         act.frame_start, act.frame_end = 1, len(images[clip])
         actions.append(act)
         duree = (len(images[clip]) - 1) / FPS
-        attendu = {"Rouler": AN.ROULER, "Touche": AN.TOUCHE}.get(clip) or AN.DUREES[nom].get(clip)
+        attendu = cfg.get("unity", {}).get(clip)
         if attendu and abs(duree - attendu) > 0.5 / FPS:
-            print(f"ATTENTION {clip} : {duree:.2f} s dans la page, {attendu:.2f} s dans animer.py / Unity : recaler Capacite{nom}", flush=True)
+            print(f"ATTENTION {clip} : {duree:.2f} s dans la page, {attendu:.2f} s dans le script Unity (Capacites/Persos) : les recaler ensemble", flush=True)
     arm.animation_data.action = actions[0]
     AN.exporter([arm, modele], os.path.join(dossier_unity, "Coureurs", f"{nom}.fbx"), anime=True)
 
