@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Plouf
 {
     /// <summary>
-    /// Crabe. Capacité : son bras s'étire jusqu'au voisin le plus proche et le pince (CRAC !).
+    /// Crabe. Capacité : il se tourne vers le voisin le plus proche, ses deux pinces se rejoignent devant lui et le pincent deux fois (CRAC ! CRAC !).
     /// Ulti : lance sa grosse pince en boomerang ; elle fait une boucle devant lui, touche tout le monde au passage et revient dans sa main.
     /// </summary>
     public class CapaciteCrabe : Capacite
@@ -12,41 +12,43 @@ namespace Plouf
         public Mesh pince;
         public float portee = 6f;
 
-        const float Lancer_ = 0.45f, Vol = 1.75f;   // la pince revient à 0,45 + 1,75 = 2,2 s (= animer.py)
+        // temps de l'animation de la page 3D (personnages.js, crabeClips) : à changer ensemble
+        static readonly float[] Pinces = { 0.5f, 0.68f };   // Capacite (1,6 s) : les deux pinces se referment
+        const float DureeCapacite = 1.6f, DureeUlti = 2.8f;
+        const float Lancer_ = 0.5f, Vol = 1.7f;   // Ulti : la pince part à 0,5 s et revient dans sa main à 2,2 s
         const float Portee = 28f, Ecart = 6f;
 
         public override string NomCapacite => "PINCE";
         public override string NomUlti => "BOOMERANG";
-        public override string TexteCapacite => "Son bras s'étire jusqu'au voisin le plus proche et le pince.";
+        public override string TexteCapacite => "Ses deux pinces se referment sur le voisin le plus proche : CRAC ! CRAC !";
         public override string TexteUlti => "Lance sa pince en boomerang : elle fait une boucle et revient dans sa main.";
 
-        protected override IEnumerator DeroulerCapacite()   // animation de 0,8 s, la pince se referme vers 0,4 s
+        protected override IEnumerator DeroulerCapacite()   // animation de 1,6 s (page 3D)
         {
             var victime = Adversaire(portee, -0.2f) ?? Adversaire(portee * 0.8f, -1f);
-            yield return A(0.12f);
             if (victime == null)
             {
+                yield return A(0.3f);
                 Crier("CLIC CLAC ?", Color.white, Ui.Violet, 0.8f);
-                yield return A(0.8f);
+                yield return A(DureeCapacite);
                 yield break;
             }
             var v = victime;
-            bool lance = gelee != null && gelee.Frapper("BrasD", () => Flanc(v, transform.position), () => Pincer(v), 0.12f, 0.12f, 0.12f, 0.3f);
-            if (!lance)
-            {
-                yield return A(0.4f);
-                Pincer(v);
-            }
-            yield return A(0.8f);
+            yield return A(Pinces[0]);
+            bool touche = Pincer(v);
+            yield return A(Pinces[1]);
+            // 2e coup de pince : le coureur est déjà étourdi, juste la bulle (Toucher n'en remet pas une si vite)
+            if (touche) Onomatopees.Afficher(Visage(v) + Vector3.up * 0.5f, "CRAC !", Ui.Jaune, Onomatopees.Rouge, 1.2f, v.transform, coureur, v);
+            yield return A(DureeCapacite);
         }
 
-        void Pincer(Coureur c)
+        bool Pincer(Coureur c)
         {
-            if ((c.transform.position - transform.position).magnitude > portee * 1.4f) return;
-            Frapper(c, 1f, transform.forward * 2f + Vector3.up * 6f, cri: "CRAC !");
+            if ((c.transform.position - transform.position).magnitude > portee * 1.4f) return false;
+            return Frapper(c, 1f, transform.forward * 2f + Vector3.up * 6f, cri: "CRAC !");
         }
 
-        protected override IEnumerator DeroulerUlti(float visee)   // animation de 2,6 s
+        protected override IEnumerator DeroulerUlti(float visee)   // animation de 2,8 s (page 3D)
         {
             yield return A(Lancer_);
             Crier("ZING !", Color.white, Ui.Violet, 0.9f);
@@ -67,7 +69,7 @@ namespace Plouf
             yield return A(Lancer_ + Vol);
             Crier("HOP !", Ui.Jaune, Ui.Violet, 0.8f);
             if (gelee != null) gelee.Choc(-transform.forward, 0.4f);
-            yield return A(2.6f);
+            yield return A(DureeUlti);
         }
 
         public override bool IAVeutCapacite() => Adversaire(portee * 0.85f, -1f) != null;

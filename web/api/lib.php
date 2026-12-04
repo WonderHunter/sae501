@@ -60,7 +60,130 @@ function base(): PDO
         perso TEXT NOT NULL, joueur INTEGER, place INTEGER NOT NULL, temps REAL, perles INTEGER, score INTEGER
     )');
     $pdo->exec('CREATE INDEX IF NOT EXISTS resultats_partie ON resultats (partie_id)');
+    // version des réglages du jeu (table reglages) avec laquelle la partie a été jouée ; 0 = valeurs du build
+    $colonnes = array_column($pdo->query('PRAGMA table_info(parties)')->fetchAll(), 'name');
+    if (!in_array('reglages', $colonnes, true)) {
+        $pdo->exec('ALTER TABLE parties ADD COLUMN reglages INTEGER');
+    }
+    // réglages du jeu modifiés depuis /admin : une ligne par enregistrement (la dernière est la bonne), pour garder l'historique
+    $pdo->exec('CREATE TABLE IF NOT EXISTS reglages (
+        version INTEGER PRIMARY KEY AUTOINCREMENT,
+        cree_le TEXT NOT NULL,
+        valeurs TEXT NOT NULL
+    )');
     return $pdo;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Réglages du jeu, modifiables depuis /admin et lus par le jeu au démarrage (api/reglages.php -> Reglages.cs dans Unity).
+// Les valeurs par défaut sont celles du build : les garder identiques à la classe Reglages.Valeurs côté Unity.
+// Les bornes min / max protègent le jeu d'une faute de frappe ; Unity les applique aussi de son côté.
+// ---------------------------------------------------------------------------------------------------------------------
+const REGLAGES = [
+    'tours' => ['groupe' => 'Course', 'nom' => 'Nombre de tours', 'type' => 'int', 'defaut' => 3, 'min' => 1, 'max' => 5],
+    'niveau_bots' => ['groupe' => 'Course', 'nom' => 'Niveau des adversaires', 'type' => 'float', 'defaut' => 1.0, 'min' => 0.85, 'max' => 1.1, 'pas' => 0.01,
+        'aide' => 'Multiplie le talent de chaque adversaire : 0,9 = plus facile, 1,05 = plus dur.'],
+
+    'vitesse_max' => ['groupe' => 'Pilotage', 'nom' => 'Vitesse max', 'unite' => 'm/s', 'type' => 'float', 'defaut' => 22.0, 'min' => 12, 'max' => 40, 'pas' => 0.5],
+    'vitesse_turbo' => ['groupe' => 'Pilotage', 'nom' => 'Vitesse en turbo', 'unite' => 'm/s', 'type' => 'float', 'defaut' => 34.0, 'min' => 18, 'max' => 60, 'pas' => 0.5,
+        'aide' => 'Jamais en dessous de la vitesse max.'],
+    'acceleration' => ['groupe' => 'Pilotage', 'nom' => 'Accélération', 'unite' => 'm/s²', 'type' => 'float', 'defaut' => 20.0, 'min' => 5, 'max' => 60, 'pas' => 0.5],
+    'virage' => ['groupe' => 'Pilotage', 'nom' => 'Vitesse de virage', 'unite' => '°/s', 'type' => 'float', 'defaut' => 125.0, 'min' => 60, 'max' => 250, 'pas' => 1],
+    'adherence' => ['groupe' => 'Pilotage', 'nom' => 'Adhérence', 'type' => 'float', 'defaut' => 7.0, 'min' => 2, 'max' => 20, 'pas' => 0.5,
+        'aide' => 'Plus bas = ça glisse dans les virages.'],
+
+    'duree_turbo_anneau' => ['groupe' => 'Bonus', 'nom' => 'Durée du turbo des anneaux', 'unite' => 's', 'type' => 'float', 'defaut' => 1.4, 'min' => 0.5, 'max' => 4, 'pas' => 0.1],
+    'retour_perles' => ['groupe' => 'Bonus', 'nom' => 'Réapparition des perles', 'unite' => 's', 'type' => 'float', 'defaut' => 8.0, 'min' => 2, 'max' => 30, 'pas' => 0.5],
+    'poussee_geyser' => ['groupe' => 'Bonus', 'nom' => 'Poussée du geyser', 'type' => 'float', 'defaut' => 30.0, 'min' => 10, 'max' => 60, 'pas' => 1,
+        'aide' => 'Volcan Plouf.'],
+
+    'recharge_capacite' => ['groupe' => 'Capacités', 'nom' => 'Recharge de la capacité', 'unite' => 's', 'type' => 'float', 'defaut' => 15.0, 'min' => 5, 'max' => 40, 'pas' => 0.5,
+        'aide' => 'Aussi le temps d\'attente après le départ.'],
+    'perles_par_ulti' => ['groupe' => 'Capacités', 'nom' => 'Perles pour une ulti', 'type' => 'int', 'defaut' => 8, 'min' => 2, 'max' => 30],
+    'ultis_max' => ['groupe' => 'Capacités', 'nom' => 'Ultis par course', 'type' => 'int', 'defaut' => 4, 'min' => 0, 'max' => 10,
+        'aide' => '0 = pas d\'ulti.'],
+
+    'message_titre' => ['groupe' => 'Écrans', 'nom' => 'Message sur l\'écran titre', 'type' => 'texte', 'defaut' => '', 'max' => 80,
+        'aide' => 'Par exemple « Tournoi vendredi à 14 h ! ». Vide = pas de message.'],
+    'qr_avis' => ['groupe' => 'Écrans', 'nom' => 'QR code des avis à l\'arrivée', 'type' => 'bool', 'defaut' => true],
+
+    'distance_ombres' => ['groupe' => 'Performance', 'nom' => 'Distance des ombres', 'unite' => 'm', 'type' => 'float', 'defaut' => 35.0, 'min' => 0, 'max' => 80, 'pas' => 1,
+        'aide' => '0 = pas d\'ombres (plus fluide si la borne rame).'],
+];
+
+/** Valeurs par défaut (celles du build). */
+function reglages_defaut(): array
+{
+    return array_map(fn ($r) => $r['defaut'], REGLAGES);
+}
+
+/**
+ * Nettoie des valeurs reçues : type, bornes, longueur. Une clé absente ou illisible prend la valeur par défaut.
+ * $corriges reçoit le nom des réglages ramenés dans leurs limites.
+ */
+function reglages_nettoyer(array $brut, ?array &$corriges = null): array
+{
+    $corriges = [];
+    $v = [];
+    foreach (REGLAGES as $cle => $r) {
+        $x = $brut[$cle] ?? null;
+        switch ($r['type']) {
+            case 'bool':
+                $v[$cle] = is_bool($x) ? $x : in_array($x, [1, '1', 'on', 'true'], true);
+                break;
+            case 'texte':
+                $t = texte(is_string($x) ? str_replace(["\r", "\n"], ' ', $x) : null, $r['max']) ?? '';
+                $v[$cle] = $t;
+                break;
+            default:
+                if (is_string($x)) {
+                    $x = str_replace(',', '.', trim($x));
+                }
+                if (!is_numeric($x)) {
+                    $v[$cle] = $r['defaut'];
+                    if ($x !== null && $x !== '') {
+                        $corriges[] = $r['nom'];
+                    }
+                    break;
+                }
+                $n = $r['type'] === 'int' ? (int) round((float) $x) : round((float) $x, 3);
+                $borne = max($r['min'], min($r['max'], $n));
+                if ($borne != $n) {
+                    $corriges[] = $r['nom'];
+                }
+                $v[$cle] = $r['type'] === 'int' ? (int) $borne : (float) $borne;
+        }
+    }
+    if ($v['vitesse_turbo'] < $v['vitesse_max']) {
+        $v['vitesse_turbo'] = $v['vitesse_max'];
+        $corriges[] = REGLAGES['vitesse_turbo']['nom'];
+    }
+    return $v;
+}
+
+/** Les réglages en vigueur : ['version' => 0 si jamais enregistrés, 'cree_le' => …, 'valeurs' => […]]. */
+function reglages_actuels(): array
+{
+    $ligne = base()->query('SELECT version, cree_le, valeurs FROM reglages ORDER BY version DESC LIMIT 1')->fetch();
+    if (!$ligne) {
+        return ['version' => 0, 'cree_le' => null, 'valeurs' => reglages_defaut()];
+    }
+    $valeurs = json_decode($ligne['valeurs'], true);
+    return [
+        'version' => (int) $ligne['version'],
+        'cree_le' => $ligne['cree_le'],
+        // repasse par le nettoyage : un réglage ajouté depuis prend sa valeur par défaut
+        'valeurs' => reglages_nettoyer(is_array($valeurs) ? $valeurs : []),
+    ];
+}
+
+/** Enregistre une nouvelle version des réglages ; renvoie son numéro. */
+function reglages_enregistrer(array $valeurs): int
+{
+    $pdo = base();
+    $pdo->prepare('INSERT INTO reglages (cree_le, valeurs) VALUES (?, ?)')
+        ->execute([gmdate('c'), json_encode($valeurs, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION)]);
+    return (int) $pdo->lastInsertId();
 }
 
 /** Empreinte anonyme de l'appareil pour un type d'envoi (on ne stocke jamais l'adresse IP elle-même). */

@@ -23,6 +23,7 @@ namespace Plouf
         {
             public string cle, version, circuit, nom;
             public int tours, joueurs, nom_joueur, meilleur_score;
+            public int reglages;   // version des réglages de l'admin (0 = ceux du build)
             public Resultat[] coureurs;
         }
         [Serializable] class Nom { public string cle; public int id; public string nom; public int nom_joueur; }
@@ -41,6 +42,7 @@ namespace Plouf
                 nom = "",
                 nom_joueur = -1,
                 meilleur_score = meilleurScore,
+                reglages = Reglages.Version,
                 coureurs = new Resultat[course.Classement.Count],
             };
             for (int i = 0; i < course.Classement.Count; i++)

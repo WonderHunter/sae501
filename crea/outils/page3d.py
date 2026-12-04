@@ -35,15 +35,20 @@ CREA = os.path.dirname(ICI)
 FPS = AN.FPS
 CLIPS = ["Rouler", "Capacite", "Ulti", "Touche"]
 BOUCLE = {"Rouler"}
-CIBLE_SEABOB = 800   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 3 000 à 4 000)
+CIBLE_SEABOB = 1200   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 7 000)
+MINIMUM_PIECE = 160   # une pièce allégée garde au moins ce nombre de triangles (les yeux restent ronds)
+ANGLE_LISSAGE = 40   # degrés : après allègement, ombrage lisse sauf sur les arêtes plus vives que ça
 
 # Réglages par perso. Coordonnées de la page (three.js : y vers le haut, avant = +z).
 #   racine  : nom du nœud racine du perso dans la page
 #   centre  : centre du corps dans la page ; rayon : son rayon -> mis à l'échelle de l'ancien perso (rayon_jeu)
+#   place   : où va ce centre dans le repère du jeu (Blender : z vers le haut, avant = -Y), comme l'ancien perso
 #   os      : pivots de la page -> noms d'os du jeu (Unity / Gelee les cherchent par leur nom) ; les autres gardent leur nom
 #   exclure : pièces retirées (projectiles et effets que Unity fait lui-même)
 #   repos   : (clip, instant) où le perso est au repos : c'est la pose de référence du squelette
 #   cible   : triangles visés pour le perso ; minimums : pièces qui gardent au moins ce nombre de triangles
+#   membres : débuts de noms d'os (du jeu) dont l'os doit suivre l'axe du membre (chaînes que Gelee fait ballotter)
+#   unity   : durées de Capacite / Ulti attendues par le script Unity du perso (à changer ensemble)
 CONFIG = {
     "poisson-globe": dict(
         racine="poisson_globe", centre=(0, 0.5, 0), rayon=0.42, rayon_jeu=1.0,
@@ -51,7 +56,36 @@ CONFIG = {
             "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D", "oeil_G": "Oeil_G", "oeil_D": "Oeil_D",
             "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunette_G": "Lunette_G", "lunette_D": "Lunette_D"},
         exclure=("piquant_tire_", "bouclier"), repos=("Touche", 0.0),
-        cible=2600, minimums={"epines": 900}),
+        cible=6000, minimums={"epines": 1800}, unity={"Capacite": 3.0, "Ulti": 1.8}),
+    "blobfish": dict(
+        racine="blobfish", centre=(0, 0.34, 0), rayon=0.5, rayon_jeu=1.05, place=(0, 0.05, -0.5),
+        os={"blobfish": "Racine", "deplacement": "Centre", "corps": "Corps", "nez_rig": "Nez", "levres_rig": "Levres",
+            "bouche": "Bouche", "queue": "Queue", "nageoire_G": "Nageoire_G", "nageoire_D": "Nageoire_D",
+            "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D",
+            "oeil_G_paupiere": "Paupiere_G", "oeil_D_paupiere": "Paupiere_D", "bandeau_rig": "Bandeau"},
+        exclure=(), repos=("Touche", 0.0),
+        cible=6000, minimums={}, unity={"Capacite": 3.5, "Ulti": 2.0}),
+    "huitre": dict(
+        racine="huitre", centre=(0, 0.21, 0), rayon=0.5, rayon_jeu=1.2, place=(0, 0, -1.0),
+        os={"huitre": "Racine", "deplacement": "Centre", "corps": "Corps", "coquille_haut": "Couvercle",
+            "langue_rig": "Langue_1", "perle": "Perle", "oeil_G": "Oeil_G", "oeil_D": "Oeil_D",
+            "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "oeil_G_paupiere": "Paupiere_G", "oeil_D_paupiere": "Paupiere_D",
+            "sourcil_G": "Sourcil_G", "sourcil_D": "Sourcil_D"},
+        exclure=("perle_tiree_",), repos=("Touche", 0.0),
+        cible=6000, minimums={"perle": 300}, unity={"Capacite": 3.5, "Ulti": 1.9}),
+    # Les bras du crabe sont des tubes mous à 4 os (bras_D_os_0..3) : pas de noms Bras_D / AvantBras_D, sinon Gelee y met
+    # ses ressorts par-dessus l'animation de la page. Pince_D (le poignet) sert au boomerang de Unity.
+    "crabe": dict(
+        racine="crabe", centre=(0, 0.42, 0), rayon=0.48, rayon_jeu=1.2, place=(0, 0, -0.55),
+        os={"crabe": "Racine", "deplacement": "Centre", "corps": "Corps", "bouche_rig": "Bouche", "yeux_rig": "Yeux",
+            "oeil_G": "Oeil_G", "oeil_D": "Oeil_D", "oeil_G_globe": "Pupille_G", "oeil_D_globe": "Pupille_D", "lunettes": "Lunettes",
+            "pince_D": "Epaule_D", "poignet_D": "Pince_D", "pince_D_doigt_mobile": "Doigt_D",
+            "pince_G": "Epaule_G", "poignet_G": "Pince_G", "pince_G_doigt_mobile": "Doigt_G",
+            **{f"bras_{c}_os_{k}": f"Bras{c}_{k}" for c in "GD" for k in range(4)},
+            **{f"patte_{c}{i + 1}": f"Patte{i}_{c}_haut" for c in "GD" for i in range(3)},
+            **{f"genou_{c}{i + 1}": f"Patte{i}_{c}_bas" for c in "GD" for i in range(3)}},
+        exclure=("pince_lancee",), repos=("Touche", 0.0), membres=("Patte", "Bras"),
+        cible=7000, minimums={}, unity={"Capacite": 1.6, "Ulti": 2.8}),
 }
 
 
@@ -138,13 +172,24 @@ def table_animations(objets):
     return table
 
 
+def remettre(pb):
+    pb.location = (0, 0, 0)
+    pb.rotation_quaternion = (1, 0, 0, 0)
+    pb.rotation_euler = (0, 0, 0)
+    pb.scale = (1, 1, 1)
+
+
 def jouer(objets, table, repos, clip):
-    """Remet tout le monde au repos, puis branche l'action du clip sur les objets qui en ont une."""
+    """Remet tout le monde au repos, puis branche l'action du clip sur les objets qui en ont une.
+    Les os importés (bras mous) repartent de leur pose de repos : un clip ne les anime pas tous."""
     for o in objets:
         ad = o.animation_data
         if ad is not None:
             ad.action = None
-        if o.name in repos:
+        if o.type == "ARMATURE":
+            for pb in o.pose.bones:
+                remettre(pb)
+        elif o.name in repos and o.name in table:
             o.matrix_basis = repos[o.name]
     for o in objets:
         d = table.get(o.name)
@@ -175,6 +220,38 @@ def plage(table, clip):
 def aller(image):
     entier = math.floor(image)
     bpy.context.scene.frame_set(int(entier), subframe=image - entier)
+
+
+def suivre_os(objets):
+    """Bras et tentacules mous de la page (maillages déformés par des os) : un vide collé à chaque os importé, pour le
+    suivre comme les pivots. Renvoie {(squelette, os): vide}, {nom du vide: son parent (vide ou squelette)} et
+    {nom du maillage: nom de son squelette}."""
+    vides, parents, peaux = {}, {}, {}
+    for o in objets:
+        for m in o.modifiers:
+            if m.type == "ARMATURE" and m.object is not None:
+                peaux[o.name] = m.object.name
+    squelettes = [o for o in objets if o.type == "ARMATURE"]
+    for arm in squelettes:
+        if arm.animation_data is not None:   # sinon l'action branchée par l'import repose les os à chaque mise à jour
+            arm.animation_data.action = None
+        for pb in arm.pose.bones:
+            remettre(pb)
+        for b in arm.data.bones:
+            v = bpy.data.objects.new(b.name, None)
+            for c in arm.users_collection:
+                c.objects.link(v)
+            v.parent, v.parent_type, v.parent_bone = arm, "BONE", b.name
+            vides[(arm.name, b.name)] = v
+    bpy.context.view_layer.update()
+    for arm in squelettes:
+        for b in arm.data.bones:
+            v = vides[(arm.name, b.name)]
+            v.matrix_world = arm.matrix_world @ b.matrix_local
+            parents[v.name] = vides[(arm.name, b.parent.name)] if b.parent else arm
+        print(f"OS IMPORTES {arm.name} : {', '.join(b.name for b in arm.data.bones)}", flush=True)
+    bpy.context.view_layer.update()
+    return vides, parents, peaux
 
 
 # ---------------------------------------------------------------------------
@@ -286,8 +363,9 @@ def cuire_page(o):
     col.data.foreach_set("color", couleurs.ravel())
 
 
-def alleger(objets, cible, minimum=40, minimums=None):
-    """Decimate (collapse) objet par objet : les couleurs des coins suivent ; les petites pièces gardent leur forme."""
+def alleger(objets, cible, minimum=MINIMUM_PIECE, minimums=None):
+    """Decimate (collapse) objet par objet : les couleurs des coins suivent ; les petites pièces gardent leur forme.
+    Les pièces allégées sont ensuite lissées (sinon elles paraissent facettées), sauf leurs arêtes vives."""
     minimums = minimums or {}
     total = E.triangles(objets)
     if total <= cible:
@@ -305,6 +383,14 @@ def alleger(objets, cible, minimum=40, minimums=None):
         o.select_set(True)
         bpy.context.view_layer.objects.active = o
         bpy.ops.object.modifier_apply(modifier=mod.name)
+        try:
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        except Exception:
+            pass
+        try:
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(ANGLE_LISSAGE))
+        except Exception:
+            o.data.shade_smooth()
 
 
 # ---------------------------------------------------------------------------
@@ -335,13 +421,25 @@ def traiter(nom, dossier_unity, glb):
     for n in exclues:
         bpy.data.objects.remove(bpy.data.objects[n], do_unlink=True)
     tous = [racine] + list(racine.children_recursive)
+    vides, parent_vide, peaux = suivre_os(tous)
+    for v in vides.values():   # le .glb a aussi un nœud par os : ce n'est pas la pose de nos vides
+        repos.pop(v.name, None)
+    tous = [racine] + list(racine.children_recursive)
+
+    def parent_de(o):
+        """Le parent dans la hiérarchie de la page : un objet collé à un os importé a pour parent le vide de cet os."""
+        if o.name in parent_vide:
+            return parent_vide[o.name]
+        if o.parent is not None and o.parent_type == "BONE" and (o.parent.name, o.parent_bone) in vides:
+            return vides[(o.parent.name, o.parent_bone)]
+        return o.parent
 
     # échelle et place des anciens persos : centre du corps à l'origine, même rayon
     s = cfg["rayon_jeu"] / cfg["rayon"]
     cx, cy, cz = cfg["centre"]
     porteur = bpy.data.objects.new("Page3D", None)
     scene.collection.objects.link(porteur)
-    porteur.matrix_world = Matrix.Scale(s, 4) @ Matrix.Translation(Vector((-cx, cz, -cy)))
+    porteur.matrix_world = Matrix.Translation(Vector(cfg.get("place", (0, 0, 0)))) @ Matrix.Scale(s, 4) @ Matrix.Translation(Vector((-cx, cz, -cy)))
     racine.parent = porteur
     racine.matrix_parent_inverse = Matrix.Identity(4)
     if racine.name in repos:
@@ -350,23 +448,27 @@ def traiter(nom, dossier_unity, glb):
     # quels nœuds deviennent des os : la racine, tous les groupes, et les pièces qui ont une animation à elles
     noeuds = [o for o in tous if o is racine or o.type == "EMPTY" or o.name in table]
     nom_os = {o.name: cfg["os"].get(o.name, o.name) for o in noeuds}
+    groupe_os = {(sq, b): nom_os[v.name] for (sq, b), v in vides.items()}   # poids des maillages à os -> os du jeu
 
-    def os_de(o):
+    pieces = [o for o in tous if o.type == "MESH"]
+    suivis = noeuds + [o for o in pieces if o.name not in nom_os]
+
+    def proprietaire(o):
         while o is not None and o.name not in nom_os:
-            o = o.parent
-        return nom_os[o.name] if o is not None else nom_os[racine.name]
+            o = parent_de(o)
+        return o.name if o is not None else racine.name
+    proprio = {o.name: proprietaire(o) for o in pieces}
+    lien_pieces = {o.name: nom_os[proprio[o.name]] for o in pieces}
 
     # pose de référence
     clip_repos, t_repos = cfg["repos"]
     jouer(tous, table, repos, clip_repos)
     pl = plage(table, clip_repos)
-    aller((pl[0] if pl else 0) + t_repos * FPS)
-    W0 = {o.name: o.matrix_world.copy() for o in noeuds}
-    pieces = [o for o in tous if o.type == "MESH"]
-    monde_pieces = {o.name: o.matrix_world.copy() for o in pieces}
-    lien_pieces = {o.name: os_de(o if o.name in nom_os else o.parent) for o in pieces}
+    image_repos = (pl[0] if pl else 0) + t_repos * FPS
+    aller(image_repos)
+    ref = {o.name: o.matrix_world.copy() for o in suivis}
 
-    # les 4 clips, image par image : matrice monde de chaque nœud
+    # les 4 clips, image par image : matrice monde de chaque nœud (et de chaque pièce)
     images = {}
     for clip in CLIPS:
         pl = plage(table, clip)
@@ -378,9 +480,48 @@ def traiter(nom, dossier_unity, glb):
         liste = []
         for f in range(n + 1):
             aller(pl[0] + f)
-            liste.append({o.name: o.matrix_world.copy() for o in noeuds})
+            liste.append({o.name: o.matrix_world.copy() for o in suivis})
         images[clip] = liste
         print(f"CLIP {nom} {clip} {n / FPS:.2f} s", flush=True)
+
+    # une pièce cachée au repos (réduite presque à rien, comme la bave ou la bouche ouverte) est prise à l'image
+    # où son pivot est le plus grand : sinon sa forme serait écrasée en un point dans le modèle
+    def taille(M):
+        return min(M.to_scale())
+    choix = {}
+    for o in noeuds:
+        if taille(ref[o.name]) >= 0.05:
+            continue
+        meilleur = max(((c, k) for c in images for k in range(len(images[c]))), key=lambda ck: taille(images[ck[0]][ck[1]][o.name]), default=None)
+        if meilleur is not None:
+            choix[o.name] = meilleur
+            print(f"PIECE CACHEE {o.name} : prise dans {meilleur[0]} à {meilleur[1] / FPS:.2f} s", flush=True)
+
+    def instant(nom_noeud):
+        """Les matrices de l'image de référence du nœud (et de tout ce qui lui appartient)."""
+        nn = nom_noeud
+        while nn not in choix:
+            parent = next((parent_de(o) for o in noeuds if o.name == nn), None)
+            if parent is None or parent.name not in nom_os:
+                return ref
+            nn = parent.name
+        c, k = choix[nn]
+        return images[c][k]
+    W0 = {o.name: instant(o.name)[o.name].copy() for o in noeuds}
+    monde_pieces = {o.name: instant(proprio[o.name])[o.name].copy() for o in pieces}
+    if peaux:   # maillages à os : figés dans la pose de référence comme les autres pièces, en gardant leurs poids
+        jouer(tous, table, repos, clip_repos)
+        aller(image_repos)
+        for o in pieces:
+            if o.name not in peaux:
+                continue
+            if o.data.users > 1:
+                o.data = o.data.copy()
+            bpy.ops.object.select_all(action="DESELECT")
+            o.select_set(True)
+            bpy.context.view_layer.objects.active = o
+            for m in [m for m in o.modifiers if m.type == "ARMATURE"]:
+                bpy.ops.object.modifier_apply(modifier=m.name)
     for o in tous:
         if o.animation_data is not None:
             o.animation_data.action = None
@@ -418,13 +559,39 @@ def traiter(nom, dossier_unity, glb):
     alleger(pieces_seabob, CIBLE_SEABOB)
 
     # le squelette : un os par nœud (même hiérarchie), plus ceux du seabob
+    # Les os des membres (cfg["membres"]) pointent le long du membre : vers leur os enfant, ou pour le dernier vers le
+    # bout de ses pièces. Gelee fait ballotter ces chaînes en supposant que l'os est dans l'axe du membre (sinon elle
+    # replace le genou au-dessus de la hanche). Les autres os pointent vers le haut.
+    def parent_noeud(o):
+        p = parent_de(o)
+        while p is not None and p.name not in nom_os:
+            p = parent_de(p)
+        return p
+    parents_os = {o.name: parent_noeud(o) for o in noeuds}
+    enfants = {}
+    for o in noeuds:
+        if parents_os[o.name] is not None:
+            enfants.setdefault(parents_os[o.name].name, []).append(o)
+
+    def queue_os(o, tete):
+        haut = tete + Vector((0, 0, 0.25))
+        if not nom_os[o.name].startswith(tuple(cfg.get("membres", ()))):
+            return haut
+        ses_enfants = enfants.get(o.name, [])
+        if len(ses_enfants) == 1:
+            bout = W0[ses_enfants[0].name].translation
+        else:
+            pts = [v.co for piece in pieces if lien_pieces[piece.name] == nom_os[o.name] for v in piece.data.vertices]
+            if not pts:
+                return haut
+            bout = max(pts, key=lambda q: (q - tete).length)
+        return tete + (bout - tete) if (bout - tete).length > 0.02 else haut
+
     liste = []
     for o in noeuds:
         tete = W0[o.name].translation.copy()
-        p = o.parent
-        while p is not None and p.name not in nom_os:
-            p = p.parent
-        liste.append(AN.Os(nom_os[o.name], tete, tete + Vector((0, 0, 0.25)), nom_os[p.name] if p is not None else None))
+        p = parents_os[o.name]
+        liste.append(AN.Os(nom_os[o.name], tete, queue_os(o, tete), nom_os[p.name] if p is not None else None))
     pos = sb.position
     liste.append(AN.Os("Seabob", pos, pos + Vector((0, 0, 0.6)), nom_os[racine.name]))
     liste += [AN.Os("Seabob_" + n, tete, queue, "Seabob") for n, (tete, queue) in sb.os.items()]
@@ -436,7 +603,15 @@ def traiter(nom, dossier_unity, glb):
     R = {b.name: b.matrix_local.copy() for b in arm.data.bones}
 
     for o in pieces:
-        AN.poids(o, lien_pieces[o.name])
+        if o.name in peaux:   # garde ses poids sur plusieurs os, renommés comme les os du jeu
+            for vg in list(o.vertex_groups):
+                nouveau = groupe_os.get((peaux[o.name], vg.name))
+                if nouveau is None:
+                    o.vertex_groups.remove(vg)
+                else:
+                    vg.name = nouveau
+        else:
+            AN.poids(o, lien_pieces[o.name])
     for o in pieces_seabob:
         AN.poids(o, AN.os_seabob(o, sb))
     bpy.ops.object.select_all(action="DESELECT")
@@ -494,9 +669,9 @@ def traiter(nom, dossier_unity, glb):
         act.frame_start, act.frame_end = 1, len(images[clip])
         actions.append(act)
         duree = (len(images[clip]) - 1) / FPS
-        attendu = {"Rouler": AN.ROULER, "Touche": AN.TOUCHE}.get(clip) or AN.DUREES[nom].get(clip)
+        attendu = cfg.get("unity", {}).get(clip)
         if attendu and abs(duree - attendu) > 0.5 / FPS:
-            print(f"ATTENTION {clip} : {duree:.2f} s dans la page, {attendu:.2f} s dans animer.py / Unity : recaler Capacite{nom}", flush=True)
+            print(f"ATTENTION {clip} : {duree:.2f} s dans la page, {attendu:.2f} s dans le script Unity (Capacites/Persos) : les recaler ensemble", flush=True)
     arm.animation_data.action = actions[0]
     AN.exporter([arm, modele], os.path.join(dossier_unity, "Coureurs", f"{nom}.fbx"), anime=True)
 

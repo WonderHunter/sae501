@@ -4,6 +4,7 @@
 // Corps : {
 //   "cle": "…",                 clé partagée avec le jeu (config 'cle_jeu'), pour écarter les envois au hasard
 //   "version": "2026-11-26",    version du jeu (facultatif)
+//   "reglages": 3,              version des réglages de /admin avec laquelle la partie a été jouée (0 = ceux du build)
 //   "circuit": "volcan-plouf", "tours": 3, "joueurs": 1 | 2,
 //   "nom": "LRS" | null,        nom saisi pour le highscore Anatidae (3 caractères), par le meilleur joueur
 //   "nom_joueur": 0 | 1 | null, qui l'a saisi (0 = J1, 1 = J2)
@@ -100,10 +101,11 @@ try {
 
     $pdo = base();
     $pdo->beginTransaction();
-    $pdo->prepare('INSERT INTO parties (cree_le, circuit, tours, joueurs, nom, nom_joueur, meilleur_score, version)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    $pdo->prepare('INSERT INTO parties (cree_le, circuit, tours, joueurs, nom, nom_joueur, meilleur_score, version, reglages)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([gmdate('c'), $circuit, $entier($d['tours'] ?? null, 1, 20), $joueurs, $nom, $nom_joueur,
-                   $entier($d['meilleur_score'] ?? null, 0, 1000000), texte(is_string($d['version'] ?? null) ? $d['version'] : null, 32)]);
+                   $entier($d['meilleur_score'] ?? null, 0, 1000000), texte(is_string($d['version'] ?? null) ? $d['version'] : null, 32),
+                   $entier($d['reglages'] ?? null, 0, 1000000)]);
     $id = (int) $pdo->lastInsertId();
     $q = $pdo->prepare('INSERT INTO resultats (partie_id, perso, joueur, place, temps, perles, score) VALUES (?, ?, ?, ?, ?, ?, ?)');
     foreach ($lignes as $l) {
