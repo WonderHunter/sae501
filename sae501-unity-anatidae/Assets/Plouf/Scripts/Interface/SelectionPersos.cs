@@ -137,7 +137,7 @@ namespace Plouf
                 var c = coureurs[i];
                 var k = new Carte();
                 int col = i % Colonnes, rang = i / Colonnes;
-                k.rt = Ui.Rect("Carte " + c.nom, ecran, new Vector2(0.5f, 0.5f), new Vector2((col - 1) * 245f, 175f - rang * 290f), new Vector2(225, 270));
+                k.rt = Ui.Rect("Carte " + c.nom, ecran, new Vector2(0.5f, 0.5f), new Vector2((col - 1) * 235f, 175f - rang * 290f), new Vector2(225, 270));
                 k.rt.pivot = new Vector2(0.5f, 0.5f);
                 for (int j = 1; j >= 0; j--)
                 {
@@ -169,35 +169,41 @@ namespace Plouf
                 cartes[i] = k;
             }
 
-            // un panneau par joueur : aperçu 3D, nom, capacité, ulti
+            // un panneau par joueur : aperçu 3D, nom, capacité, ulti. Assez étroit pour que la carte choisie (agrandie, avec
+            // son badge) ne passe pas dessous, et assez court pour laisser la place à l'aide des commandes en bas ;
+            // dessiné avant les cartes (derrière elles), au cas où.
             for (int j = 0; j < 2; j++)
             {
                 var J = joueurs[j];
-                float x = j == 0 ? -655f : 655f;
-                var panneau = Ui.Panneau(ecran, new Vector2(0.5f, 0.5f), new Vector2(x, -42), new Vector2(590, 840), Ui.Alpha(Ui.Indigo, 0.85f));
+                float x = j == 0 ? -695f : 695f;
+                var panneau = Ui.Panneau(ecran, new Vector2(0.5f, 0.5f), new Vector2(x, -22), new Vector2(510, 800), Ui.Alpha(Ui.Indigo, 0.85f));
                 panneau.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                panneau.rectTransform.anchoredPosition = new Vector2(x, -42);
+                panneau.rectTransform.anchoredPosition = new Vector2(x, -22);
+                panneau.rectTransform.SetSiblingIndex(1);
                 var bord = panneau.gameObject.AddComponent<Outline>();
                 bord.effectColor = CouleurJoueur[j];
                 bord.effectDistance = new Vector2(4, -4);
                 J.panneau = panneau.rectTransform;
                 var p = J.panneau;
-                Ui.Texte(p, j == 0 ? "JOUEUR 1" : "JOUEUR 2", 40, CouleurJoueur[j], new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(560, 56));
-                J.image = Ui.Rect("Aperçu", p, new Vector2(0.5f, 1f), new Vector2(0, -62), new Vector2(440, 440)).gameObject.AddComponent<RawImage>();
+                Ui.Texte(p, j == 0 ? "JOUEUR 1" : "JOUEUR 2", 40, CouleurJoueur[j], new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(490, 56));
+                J.image = Ui.Rect("Aperçu", p, new Vector2(0.5f, 1f), new Vector2(0, -62), new Vector2(400, 400)).gameObject.AddComponent<RawImage>();
                 J.image.texture = J.rt;
                 J.image.raycastTarget = false;
-                J.nom = Ui.Texte(p, "", 62, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -505), new Vector2(560, 80), contour: 0.3f);
-                J.capa = Ui.Texte(p, "", 30, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -592), new Vector2(540, 115), TextAlignmentOptions.TopLeft, 0f);
-                J.ulti = Ui.Texte(p, "", 30, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -712), new Vector2(540, 115), TextAlignmentOptions.TopLeft, 0f);
+                J.nom = Ui.Texte(p, "", 62, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -466), new Vector2(490, 80), contour: 0.3f);
+                J.nom.enableAutoSizing = true;
+                J.nom.fontSizeMin = 36f;
+                J.nom.fontSizeMax = 62f;
+                J.capa = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -552), new Vector2(470, 115), TextAlignmentOptions.TopLeft, 0f);
+                J.ulti = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -674), new Vector2(470, 115), TextAlignmentOptions.TopLeft, 0f);
                 foreach (var t in new[] { J.capa, J.ulti })
                 {
                     t.textWrappingMode = TextWrappingModes.Normal;
                     t.fontStyle = FontStyles.Normal;
                 }
-                var tampon = Ui.Texte(p, "PRÊT !", 120, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -230), new Vector2(560, 160), contour: 0.35f);
+                var tampon = Ui.Texte(p, "PRÊT !", 120, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -220), new Vector2(490, 160), contour: 0.35f);
                 J.tampon = tampon.rectTransform;
                 J.tampon.localRotation = Quaternion.Euler(0, 0, -12);
-                J.invite = Ui.Texte(p, j == 0 ? "" : "Appuie sur START\npour jouer à deux !", 52, Ui.Cyan, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560, 200), contour: 0.3f);
+                J.invite = Ui.Texte(p, j == 0 ? "" : "Appuie sur START\npour jouer à deux !", 46, Ui.Cyan, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(490, 200), contour: 0.3f);
             }
 
             Ui.Texte(ecran, "Stick : choisir   ·   B1 ou START : valider   ·   B2 : retour   ·   START J2 : jouer à deux",
