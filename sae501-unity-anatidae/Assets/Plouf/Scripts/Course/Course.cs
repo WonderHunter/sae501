@@ -72,7 +72,18 @@ namespace Plouf
                 }
             }
             selection = SelectionPersos.Creer(this);
+            Reglages.Changes += ReglagesRecus;
             AllerAuTitre();
+        }
+
+        void OnDestroy() => Reglages.Changes -= ReglagesRecus;
+
+        /// <summary>Les réglages de l'admin arrivent pendant qu'on est sur le titre ou la sélection : on les prend tout de suite.</summary>
+        void ReglagesRecus()
+        {
+            if (Etat != EtatCourse.Titre && Etat != EtatCourse.Selection) return;   // en course : ils serviront à la prochaine
+            Reglages.Appliquer(this);
+            if (Etat == EtatCourse.Titre) menus.AfficherTitre();
         }
 
         // -----------------------------------------------------------------
@@ -82,6 +93,9 @@ namespace Plouf
         {
             Etat = EtatCourse.Titre;
             NbJoueurs = 0;
+            // réglages de l'admin : ceux qu'on a déjà, et on redemande s'ils datent de plus d'une minute
+            Reglages.Appliquer(this);
+            Reglages.Charger(60f);
             foreach (var c in coureurs)
             {
                 c.Joueur = -1;
@@ -148,6 +162,7 @@ namespace Plouf
         void Lancer()
         {
             NbJoueurs = j2Present ? 2 : 1;
+            Reglages.Appliquer(this);   // les derniers reçus, figés pour toute la course
             for (int i = 0; i < coureurs.Length; i++)
             {
                 var c = coureurs[i];

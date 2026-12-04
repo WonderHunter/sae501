@@ -19,6 +19,8 @@ namespace Plouf
         GameObject titre;
         GameObject resultats;
         TMP_Text grosTitre, invite, circuit;
+        RectTransform bandeauMessage;   // message de l'admin (Reglages.message_titre), au milieu de l'écran titre
+        TMP_Text texteMessage;
         TMP_Text[] lignes;
         TMP_Text scores, rejouer;
 
@@ -57,6 +59,16 @@ namespace Plouf
             Ui.Texte(t, "La course en scooter sous-marin, sous l'eau... et dessus !", 46, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -230), new Vector2(1600, 70));
             // le circuit de cette scène ; stick gauche / droite pour passer à un autre (Course charge sa scène)
             circuit = Ui.Texte(t, "", 50, Ui.CyanClair, new Vector2(0.5f, 1f), new Vector2(0, -305), new Vector2(1600, 80), contour: 0.25f);
+
+            // message écrit dans l'admin (« Tournoi vendredi à 14 h ! ») : bandeau jaune sous le titre, caché s'il est vide
+            bandeauMessage = Ui.Rect("Message", t, new Vector2(0.5f, 1f), new Vector2(0, -470), new Vector2(1400, 96));
+            Ui.Panneau(bandeauMessage, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1400, 96), Ui.Jaune);
+            texteMessage = Ui.Texte(bandeauMessage, "", 50, Ui.Indigo, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1340, 86), contour: 0f);
+            texteMessage.richText = false;   // texte tapé dans l'admin : pas de balises
+            texteMessage.enableAutoSizing = true;
+            texteMessage.fontSizeMin = 28;
+            texteMessage.fontSizeMax = 50;
+            bandeauMessage.gameObject.SetActive(false);
 
             Ui.Panneau(t, new Vector2(0.5f, 0f), new Vector2(0, 40), new Vector2(1500, 250), Ui.Alpha(Ui.Indigo, 0.75f));
             invite = Ui.Texte(t, "Appuie sur START pour choisir ton perso !", 64, Color.white, new Vector2(0.5f, 0f), new Vector2(0, 150), new Vector2(1400, 90), contour: 0.3f);
@@ -177,7 +189,7 @@ namespace Plouf
             for (int j = 0; j < cartesAvis.Length; j++)
             {
                 var carte = cartesAvis[j];
-                bool visible = j < joueurs.Count;
+                bool visible = j < joueurs.Count && Reglages.V.qr_avis;   // le QR code peut être coupé depuis l'admin
                 carte.visible = visible;
                 carte.boite.gameObject.SetActive(visible);
                 if (!visible) continue;
@@ -214,6 +226,9 @@ namespace Plouf
             circuit.text = SceneManager.sceneCountInBuildSettings > 1
                 ? $"«  CIRCUIT : {nom}  »   <size=60%><color=#FFFFFFAA>stick gauche / droite : changer</color></size>"
                 : $"CIRCUIT : {nom}";
+            string message = Reglages.V.message_titre;
+            texteMessage.text = message ?? "";
+            bandeauMessage.gameObject.SetActive(!string.IsNullOrWhiteSpace(message));
         }
 
         public void AfficherResultats(List<Coureur> classement, string texteScores)
@@ -221,6 +236,8 @@ namespace Plouf
             titre.SetActive(false);
             resultats.SetActive(true);
             this.classement.SetActive(true);   // le panneau (le paramètre du même nom est la liste des coureurs)
+            // décalé à gauche pour les QR codes ; centré quand l'admin les a coupés
+            ((RectTransform)this.classement.transform).anchoredPosition = new Vector2(Reglages.V.qr_avis ? -180 : 0, 0);
             for (int i = 0; i < lignes.Length; i++)
             {
                 if (i >= classement.Count) { lignes[i].text = ""; continue; }
@@ -240,6 +257,8 @@ namespace Plouf
             {
                 invite.alpha = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.time * 2.5f));
                 grosTitre.transform.localScale = Vector3.one * (1f + 0.03f * Mathf.Sin(Time.time * 1.7f));
+                if (bandeauMessage.gameObject.activeSelf)
+                    bandeauMessage.localRotation = Quaternion.Euler(0f, 0f, 1.5f * Mathf.Sin(Time.time * 2.1f));
             }
             if (resultats.activeSelf)
             {

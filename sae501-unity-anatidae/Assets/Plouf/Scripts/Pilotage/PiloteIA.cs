@@ -7,6 +7,8 @@ namespace Plouf
     {
         [Tooltip("Part de la vitesse maximale (0,85 = prudent, 1 = à fond)")]
         [Range(0.7f, 1.05f)] public float talent = 0.92f;
+        /// <summary>Niveau de tous les adversaires, réglé depuis l'admin (Reglages) : multiplie le talent de chacun.</summary>
+        public static float Niveau = 1f;
 
         Seabob seabob;
         Coureur coureur;
@@ -49,7 +51,7 @@ namespace Plouf
             seabob.Frein = false;
 
             // l'élastique : les adversaires attendent un peu les joueurs ou les rattrapent
-            float facteur = talent;
+            float facteur = talent * Niveau;
             var course = Course.Instance;
             if (course != null && course.AvecJoueurs)
             {

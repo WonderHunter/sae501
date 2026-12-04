@@ -8,9 +8,10 @@ Servi sur `https://gestion.sae501.lbalocchi.fr` (serveur Apache, Debian, 45.155.
 | `retours/` | formulaire d'avis des joueurs (on y arrive par le QR code de la borne) |
 | `api/retours.php` | reçoit un avis, l'enregistre (SQLite) et prévient Discord |
 | `api/parties.php` | reçoit le résultat de chaque partie jouée sur la borne (envoyé par le jeu) |
+| `api/reglages.php` | donne au jeu les réglages modifiés dans `/admin` (lecture seule, publique) |
 | `api/lib.php` | outils communs (pas appelable depuis le web, voir `api/.htaccess`) |
 | `api/config.exemple.php` | modèle de config ; la vraie `config.php` reste sur le serveur, jamais dans Git |
-| `admin/` | tableau de bord : parties (persos choisis, victoires, temps, meilleurs scores) et avis, exports CSV (mot de passe) |
+| `admin/` | tableau de bord (mot de passe), style petit SaaS : barre latérale avec 4 vues (`?vue=apercu`, `parties`, `avis`, `reglages`), exports CSV. `admin.css` ne dépend plus de `retours.css` (le formulaire des joueurs garde le style du jeu) |
 | `assets/` | couverture et portraits des persos (WebP) |
 
 ## Le QR code de la borne
@@ -52,6 +53,27 @@ Toute autre valeur est ignorée (dans la page et dans l'API).
 - Au plus 1 partie toutes les 15 s par appareil ; un nom ne peut être ajouté qu'une fois, dans les 10 minutes.
 - Tables `parties` et `resultats` dans la même base SQLite ; export « Parties en CSV » (une ligne par coureur) dans `/admin`.
 - Ça ne remplace pas le highscore Anatidae : celui-ci reste sur la borne (`public/BloubBloubRacing/data.json`, meilleur score par nom), pour le classement affiché sur la borne.
+
+## Le tableau de bord (`/admin`)
+
+Refait le 2026-12-04 en style petit SaaS : fond neutre, police Plus Jakarta Sans, une seule couleur d'accent (le violet du jeu, foncé à `#7A3FE0` pour rester lisible sur blanc), icônes SVG en ligne (tracés Lucide).
+
+- **Vue d'ensemble** : 6 chiffres clés (parties, à deux, meilleur score moyen, avis, note moyenne, rejoueraient), persos les plus joués, état des réglages (ceux qui s'écartent du défaut), 3 derniers avis.
+- **Parties** : chiffres, tableau des persos en course, meilleurs scores (noms saisis), 30 dernières parties (persos des joueurs et leur place, nom, score, version des réglages), export CSV.
+- **Avis** : chiffres, persos préférés, les 200 derniers avis, export CSV.
+- **Réglages du jeu** : un réglage par ligne (le libellé et ses limites à gauche, le champ à droite), « modifié » quand il s'écarte du défaut, interrupteur pour le QR code, barre « Enregistrer » collée en bas.
+- Sur mobile (moins de 820 px), la barre latérale passe en haut et les onglets défilent.
+
+## Les réglages du jeu (`api/reglages.php`)
+
+Dans `/admin`, la section « Réglages du jeu » change des valeurs du jeu sans refaire de build : nombre de tours, niveau des adversaires, vitesses et maniabilité, bonus, capacités, message sur l'écran titre, QR code des avis, distance des ombres (performance).
+
+- Chaque enregistrement crée une **nouvelle version** (table `reglages`, la dernière ligne est la bonne ; les anciennes restent pour l'historique). « Valeurs par défaut » enregistre une version avec les valeurs du build.
+- Les valeurs sont ramenées dans leurs limites (`REGLAGES` dans `api/lib.php`) ; l'admin dit lesquelles ont été corrigées. La vitesse en turbo ne descend jamais sous la vitesse max.
+- `GET /api/reglages.php` → `{ ok, version, modifie_le, valeurs: { tours: 3, … } }`. Version 0 : rien n'a été enregistré, le jeu garde ses propres valeurs.
+- Le jeu (`Reglages.cs`) les lit **au démarrage** (sur la borne : à chaque lancement depuis le menu) et les applique entre deux courses. Sans réponse en 4 s, il joue avec les valeurs de son build.
+- Chaque partie envoyée garde la version des réglages (colonne `reglages`, aussi dans l'export CSV des parties).
+- Les valeurs par défaut existent aussi dans Unity (`Reglages.Valeurs`) : les changer des deux côtés.
 
 ## Déployer (c'est toi qui te connectes au serveur)
 
@@ -106,3 +128,5 @@ cp api/config.exemple.php api/config.php   # mettre 'base' dans un dossier local
 php -d extension=pdo_sqlite -S 127.0.0.1:8090 -t .
 ```
 Puis `http://127.0.0.1:8090/retours/`. (Le serveur intégré de PHP ignore les `.htaccess`.)
+
+Sous Windows : écrire `config.php` en UTF-8 **sans BOM** (`Set-Content` de PowerShell 5.1 en met un, qui part avant les en-têtes et casse les réponses JSON), et ne pas oublier `-d extension=pdo_sqlite`. Supprimer la `config.php` de test ensuite.
