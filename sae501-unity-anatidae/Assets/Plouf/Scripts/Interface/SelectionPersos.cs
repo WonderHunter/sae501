@@ -29,6 +29,7 @@ namespace Plouf
         RenderTexture[] portraits;
         RawImage[] imagesPortraits;
         readonly Joueur[] joueurs = { new Joueur(), new Joueur() };
+        int nbTextesBas;
         // place prise par chaque perso (centre dans le repère du support, rayon), mesurée une fois sur ses animations
         readonly Dictionary<(int, bool), (Vector3 centre, float rayon)> encombrements = new Dictionary<(int, bool), (Vector3, float)>();
         float ouvertA, toutPretA = -1f;
@@ -40,6 +41,7 @@ namespace Plouf
             public RectTransform[] badges = new RectTransform[2];
             public TMP_Text pris;
             public float secoue;
+            public bool survolee;   // passée devant les autres cartes quand un joueur la choisit
         }
 
         class Joueur
@@ -186,19 +188,24 @@ namespace Plouf
                 J.panneau = panneau.rectTransform;
                 var p = J.panneau;
                 Ui.Texte(p, j == 0 ? "JOUEUR 1" : "JOUEUR 2", 40, CouleurJoueur[j], new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(490, 56));
-                J.image = Ui.Rect("Aperçu", p, new Vector2(0.5f, 1f), new Vector2(0, -62), new Vector2(400, 400)).gameObject.AddComponent<RawImage>();
+                J.image = Ui.Rect("Aperçu", p, new Vector2(0.5f, 1f), new Vector2(0, -62), new Vector2(360, 360)).gameObject.AddComponent<RawImage>();
                 J.image.texture = J.rt;
                 J.image.raycastTarget = false;
-                J.nom = Ui.Texte(p, "", 62, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -466), new Vector2(490, 80), contour: 0.3f);
+                J.nom = Ui.Texte(p, "", 58, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -428), new Vector2(490, 72), contour: 0.3f);
                 J.nom.enableAutoSizing = true;
-                J.nom.fontSizeMin = 36f;
-                J.nom.fontSizeMax = 62f;
-                J.capa = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -552), new Vector2(470, 115), TextAlignmentOptions.TopLeft, 0f);
-                J.ulti = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -674), new Vector2(470, 115), TextAlignmentOptions.TopLeft, 0f);
+                J.nom.fontSizeMin = 32f;
+                J.nom.fontSizeMax = 58f;
+                // capacité et ulti : la taille du texte s'adapte pour rester dans le panneau (certains textes font 4 lignes)
+                J.capa = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -506), new Vector2(470, 124), TextAlignmentOptions.TopLeft, 0f);
+                J.ulti = Ui.Texte(p, "", 28, Color.white, new Vector2(0.5f, 1f), new Vector2(0, -638), new Vector2(470, 148), TextAlignmentOptions.TopLeft, 0f);
                 foreach (var t in new[] { J.capa, J.ulti })
                 {
                     t.textWrappingMode = TextWrappingModes.Normal;
                     t.fontStyle = FontStyles.Normal;
+                    t.enableAutoSizing = true;
+                    t.fontSizeMin = 18f;
+                    t.fontSizeMax = 28f;
+                    t.overflowMode = TextOverflowModes.Truncate;
                 }
                 var tampon = Ui.Texte(p, "PRÊT !", 120, Ui.Jaune, new Vector2(0.5f, 1f), new Vector2(0, -220), new Vector2(490, 160), contour: 0.35f);
                 J.tampon = tampon.rectTransform;
@@ -206,6 +213,7 @@ namespace Plouf
                 J.invite = Ui.Texte(p, j == 0 ? "" : "Appuie sur START\npour jouer à deux !", 46, Ui.Cyan, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(490, 200), contour: 0.3f);
             }
 
+            nbTextesBas = 2;   // les deux lignes d'aide ci-dessous restent les derniers enfants de l'écran
             Ui.Texte(ecran, "Stick : choisir   ·   B1 ou START : valider   ·   B2 : retour   ·   START J2 : jouer à deux",
                 30, Ui.CyanClair, new Vector2(0.5f, 0f), new Vector2(0, 52), new Vector2(1800, 50), contour: 0f);
             Ui.Texte(ecran, "Clavier   J1 : ZQSD, F ou X valider, G retour   ·   J2 : flèches, pavé 1 ou 0 valider, pavé 2 retour",
@@ -489,6 +497,8 @@ namespace Plouf
                     prise |= J.present && J.valide && J.choix == i;
                 }
                 k.pris.enabled = prise;
+                if (survol && !k.survolee) k.rt.SetSiblingIndex(k.rt.parent.childCount - 1 - nbTextesBas);   // devant ses voisines
+                k.survolee = survol;
                 float cible = survol ? 1.1f + 0.02f * Mathf.Sin(Time.time * 6f) : 0.92f;
                 float s = Mathf.Lerp(k.rt.localScale.x, cible, 1f - Mathf.Exp(-14f * dt));
                 k.rt.localScale = Vector3.one * s;
