@@ -260,40 +260,54 @@ namespace Plouf
             return support;
         }
 
+        /// <summary>Place prise par un perso : sa forme au repos (boîte de ses maillages) et ses os pendant ses animations,
+        /// avec une marge pour l'épaisseur des membres autour des os. Ne lit pas les sommets (les maillages importés ne
+        /// sont pas lisibles par script). En cas de problème : l'ancien cadrage, sans casser l'écran.</summary>
         (Vector3 centre, float rayon) Encombrement(int i, Transform support, Animator animateur, bool toutesAnimations)
         {
             if (encombrements.TryGetValue((i, toutesAnimations), out var deja)) return deja;
-            var peaux = support.GetComponentsInChildren<SkinnedMeshRenderer>();
-            var points = new List<Vector3>();
-            var cuit = new Mesh();
-            void Relever()
+            (Vector3, float) place;
+            try
             {
+                var peaux = support.GetComponentsInChildren<SkinnedMeshRenderer>();
+                var points = new List<Vector3>();
+                animateur.Rebind();
+                animateur.Update(0f);
                 foreach (var peau in peaux)
                 {
-                    peau.BakeMesh(cuit, true);
-                    var t = peau.transform;
-                    var v = cuit.vertices;
-                    for (int k = 0; k < v.Length; k += 5)
-                        points.Add(support.InverseTransformPoint(t.position + t.rotation * v[k]));
+                    if (peau.sharedMesh == null) continue;
+                    var b = peau.sharedMesh.bounds;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var coin = b.center + Vector3.Scale(b.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1));
+                        points.Add(support.InverseTransformPoint(peau.transform.TransformPoint(coin)));
+                    }
                 }
-            }
-            var clips = animateur.runtimeAnimatorController != null ? animateur.runtimeAnimatorController.animationClips : new AnimationClip[0];
-            foreach (var clip in clips)
-            {
-                if (clip.name == "Touche" || (!toutesAnimations && clip.name != "Rouler")) continue;
-                for (int k = 0; k <= 6; k++)
+                var clips = animateur.runtimeAnimatorController != null ? animateur.runtimeAnimatorController.animationClips : new AnimationClip[0];
+                foreach (var clip in clips)
                 {
-                    clip.SampleAnimation(animateur.gameObject, clip.length * k / 6f);
-                    Relever();
+                    if (clip.name == "Touche" || (!toutesAnimations && clip.name != "Rouler")) continue;
+                    for (int k = 0; k <= 8; k++)
+                    {
+                        clip.SampleAnimation(animateur.gameObject, clip.length * k / 8f);
+                        foreach (var peau in peaux)
+                            foreach (var os in peau.bones)
+                                if (os != null) points.Add(support.InverseTransformPoint(os.position));
+                    }
                 }
+                if (points.Count == 0) throw new System.Exception("aucun maillage");
+                var boite = new Bounds(points[0], Vector3.zero);
+                foreach (var q in points) boite.Encapsulate(q);
+                float rayon = 0f;
+                foreach (var q in points) rayon = Mathf.Max(rayon, (q - boite.center).magnitude);
+                place = (boite.center, rayon + 0.35f);   // épaisseur des membres autour des os
             }
-            if (points.Count == 0) Relever();
-            Destroy(cuit);
-            var boite = new Bounds(points[0], Vector3.zero);
-            foreach (var q in points) boite.Encapsulate(q);
-            float rayon = 0f;
-            foreach (var q in points) rayon = Mathf.Max(rayon, (q - boite.center).magnitude);
-            return encombrements[(i, toutesAnimations)] = (boite.center, rayon);
+            catch (System.Exception e)
+            {
+                Debug.LogWarning($"Sélection : cadrage du perso {i} pas mesuré ({e.Message}), cadrage par défaut");
+                place = (Vector3.up * 1f, 2.1f);
+            }
+            return encombrements[(i, toutesAnimations)] = place;
         }
 
         /// <summary>Recule la caméra (même angle qu'avant : de trois quarts, un peu au-dessus) pour qu'une boule de ce
