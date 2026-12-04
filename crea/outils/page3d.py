@@ -47,6 +47,7 @@ ANGLE_LISSAGE = 40   # degrés : après allègement, ombrage lisse sauf sur les 
 #   exclure : pièces retirées (projectiles et effets que Unity fait lui-même)
 #   repos   : (clip, instant) où le perso est au repos : c'est la pose de référence du squelette
 #   cible   : triangles visés pour le perso ; minimums : pièces qui gardent au moins ce nombre de triangles
+#   membres : débuts de noms d'os (du jeu) dont l'os doit suivre l'axe du membre (chaînes que Gelee fait ballotter)
 #   unity   : durées de Capacite / Ulti attendues par le script Unity du perso (à changer ensemble)
 CONFIG = {
     "poisson-globe": dict(
@@ -83,7 +84,7 @@ CONFIG = {
             **{f"bras_{c}_os_{k}": f"Bras{c}_{k}" for c in "GD" for k in range(4)},
             **{f"patte_{c}{i + 1}": f"Patte{i}_{c}_haut" for c in "GD" for i in range(3)},
             **{f"genou_{c}{i + 1}": f"Patte{i}_{c}_bas" for c in "GD" for i in range(3)}},
-        exclure=("pince_lancee",), repos=("Touche", 0.0),
+        exclure=("pince_lancee",), repos=("Touche", 0.0), membres=("Patte", "Bras"),
         cible=7000, minimums={}, unity={"Capacite": 1.6, "Ulti": 2.8}),
 }
 
@@ -558,13 +559,39 @@ def traiter(nom, dossier_unity, glb):
     alleger(pieces_seabob, CIBLE_SEABOB)
 
     # le squelette : un os par nœud (même hiérarchie), plus ceux du seabob
-    liste = []
-    for o in noeuds:
-        tete = W0[o.name].translation.copy()
+    # Les os des membres (cfg["membres"]) pointent le long du membre : vers leur os enfant, ou pour le dernier vers le
+    # bout de ses pièces. Gelee fait ballotter ces chaînes en supposant que l'os est dans l'axe du membre (sinon elle
+    # replace le genou au-dessus de la hanche). Les autres os pointent vers le haut.
+    def parent_noeud(o):
         p = parent_de(o)
         while p is not None and p.name not in nom_os:
             p = parent_de(p)
-        liste.append(AN.Os(nom_os[o.name], tete, tete + Vector((0, 0, 0.25)), nom_os[p.name] if p is not None else None))
+        return p
+    parents_os = {o.name: parent_noeud(o) for o in noeuds}
+    enfants = {}
+    for o in noeuds:
+        if parents_os[o.name] is not None:
+            enfants.setdefault(parents_os[o.name].name, []).append(o)
+
+    def queue_os(o, tete):
+        haut = tete + Vector((0, 0, 0.25))
+        if not nom_os[o.name].startswith(tuple(cfg.get("membres", ()))):
+            return haut
+        ses_enfants = enfants.get(o.name, [])
+        if len(ses_enfants) == 1:
+            bout = W0[ses_enfants[0].name].translation
+        else:
+            pts = [v.co for piece in pieces if lien_pieces[piece.name] == nom_os[o.name] for v in piece.data.vertices]
+            if not pts:
+                return haut
+            bout = max(pts, key=lambda q: (q - tete).length)
+        return tete + (bout - tete) if (bout - tete).length > 0.02 else haut
+
+    liste = []
+    for o in noeuds:
+        tete = W0[o.name].translation.copy()
+        p = parents_os[o.name]
+        liste.append(AN.Os(nom_os[o.name], tete, queue_os(o, tete), nom_os[p.name] if p is not None else None))
     pos = sb.position
     liste.append(AN.Os("Seabob", pos, pos + Vector((0, 0, 0.6)), nom_os[racine.name]))
     liste += [AN.Os("Seabob_" + n, tete, queue, "Seabob") for n, (tete, queue) in sb.os.items()]
