@@ -119,6 +119,9 @@ Dans `/admin`, la section « Réglages du jeu » change des valeurs du jeu sans 
 - Journal d'erreurs : `/var/log/apache2/gestion-sae501_error.log`.
 - `config.php` remplie le 2026-11-27 (webhook, empreinte admin, sel généré sur le serveur). Les webhooks copiés depuis Discord PTB ou Canary (`ptb.discord.com`, `canary.discord.com`) sont acceptés.
 - Le jeu en WebGL est dans `/jeu/` (voir « Mettre le jeu en ligne » dans `crea/CLAUDE.md`).
+- **2026-12-04** : réglages du jeu et nouvel `/admin` déployés (`api/lib.php`, `parties.php`, `reglages.php`, `.htaccess`, `admin/`). Avant d'envoyer, comparer les fichiers du serveur avec Git (`sha1sum`) pour ne pas écraser une retouche faite sur place. Sauvegardes : `~/gestion-avant-reglages-2026-12-04.tar.gz` et `~/retours-avant-reglages-2026-12-04.sqlite`.
+- Le PHP en ligne de commande du serveur n'a **pas** le pilote SQLite (seul PHP-FPM l'a) : pour lire la base à la main, passer par une page PHP ou installer `sqlite3`.
+- **Changer le mot de passe de `/admin`** : sur le serveur, `read -rs MDP && printf '%s' "$MDP" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT), PHP_EOL;'; unset MDP`, puis coller l'empreinte dans `admin_hash` de `api/config.php` (`sudo nano`, entre apostrophes simples à cause des `$`), après une copie de sauvegarde. Actif tout de suite.
 
 ## Tester en local
 
