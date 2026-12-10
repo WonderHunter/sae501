@@ -23,6 +23,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
@@ -38,6 +39,8 @@ BOUCLE = {"Rouler"}
 CIBLE_SEABOB = 1200   # triangles visés pour le seabob (le perso : 'cible' dans CONFIG ; perso + seabob ~ 7 000)
 MINIMUM_PIECE = 160   # une pièce allégée garde au moins ce nombre de triangles (les yeux restent ronds)
 ANGLE_LISSAGE = 40   # degrés : après allègement, ombrage lisse sauf sur les arêtes plus vives que ça
+CACHE_DIRECTIONS = 150   # faces cachées : directions de vue testées tout autour du perso
+CACHE_PAS = 2            # faces cachées : une image sur 2 de chaque clip (plus la dernière)
 
 # Réglages par perso. Coordonnées de la page (three.js : y vers le haut, avant = +z).
 #   racine  : nom du nœud racine du perso dans la page
@@ -433,6 +436,61 @@ def alleger(objets, cible, minimum=MINIMUM_PIECE, minimums=None):
             o.data.shade_smooth()
 
 
+def directions(n):
+    """n directions réparties régulièrement sur la sphère (spirale de Fibonacci)."""
+    res = []
+    for i in range(n):
+        z = 1 - 2 * (i + 0.5) / n
+        r = math.sqrt(1 - z * z)
+        a = i * math.pi * (3 - math.sqrt(5))
+        res.append(Vector((r * math.cos(a), r * math.sin(a), z)))
+    return res
+
+
+def retirer_cachees(modele, arm=None, actions=()):
+    """Retire les faces qu'on ne voit jamais de l'extérieur, dans aucune image des clips : intérieur des pièces emboîtées,
+    base des épines et des yeux dans le corps, dessous du perso dans le siège... L'apparence ne change pas.
+    Une face est vue si un rayon lancé de loin (CACHE_DIRECTIONS directions, vers son centre et vers ses coins) la touche
+    en premier, de face ou de dos. Pas de marge autour des faces vues : elle gardait presque tout (le globe ne perdait
+    que 7 % au lieu de 17 %) ; d'où une image sur CACHE_PAS seulement."""
+    D = directions(CACHE_DIRECTIONS)
+    me = modele.data
+    vu = [False] * len(me.polygons)
+    sc = bpy.context.scene
+    images = [(None, sc.frame_current)]
+    if arm is not None:
+        images = []
+        for act in actions:
+            d, f = (int(x) for x in act.frame_range)
+            images += [(act, i) for i in sorted(set(range(d, f + 1, CACHE_PAS)) | {f})]
+    for act, image in images:
+        if act is not None:
+            arm.animation_data.action = act
+        sc.frame_set(image)
+        ev = modele.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        m = ev.to_mesh()
+        mw = modele.matrix_world.copy()
+        co = [mw @ v.co for v in m.vertices]
+        bvh = BVHTree.FromPolygons(co, [p.vertices[:] for p in m.polygons])
+        for p in m.polygons:
+            if vu[p.index]:
+                continue
+            c = sum((co[i] for i in p.vertices), Vector()) / len(p.vertices)
+            pts = [c] + [c.lerp(co[i], 0.8) for i in p.vertices]
+            vu[p.index] = any(bvh.ray_cast(q + d * 20, -d, 25)[2] == p.index for d in D for q in pts)
+        ev.to_mesh_clear()
+    garder = vu
+    avant = E.triangles([modele])
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if not garder[f.index]], context="FACES")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    print(f"CACHEES {modele.name} : {avant} -> {E.triangles([modele])} triangles ({sum(vu)} faces vues sur {len(vu)})", flush=True)
+
+
 def exporter_projectile(nom, noeud, nom_fbx, echelle, repos, dossier_unity):
     """Le projectile que l'ulti lance (la pince du crabe...) : les pièces sous `noeud`, prises dans le repère de ce nœud
     (dans la page, il est caché à l'échelle 0,0001), à l'échelle du jeu, centrées, pointe vers l'avant (-Y) et à plat
@@ -474,6 +532,7 @@ def exporter_projectile(nom, noeud, nom_fbx, echelle, repos, dossier_unity):
     centre = (co.min(0) + co.max(0)) / 2
     obj.data.transform(Matrix.Translation(Vector((-centre).tolist())))
     obj.data.transform(Matrix.Rotation(math.radians(90), 4, "X"))   # les doigts (vers le haut dans la page) vers l'avant
+    retirer_cachees(obj)
     E.exporter_fbx([obj], os.path.join(dossier_unity, "Projectiles", f"{nom_fbx}.fbx"))
     bpy.data.objects.remove(obj, do_unlink=True)
 
@@ -760,6 +819,7 @@ def traiter(nom, dossier_unity, glb):
         attendu = cfg.get("unity", {}).get(clip)
         if attendu and abs(duree - attendu) > 0.5 / FPS:
             print(f"ATTENTION {clip} : {duree:.2f} s dans la page, {attendu:.2f} s dans le script Unity (Capacites/Persos) : les recaler ensemble", flush=True)
+    retirer_cachees(modele, arm, actions)
     arm.animation_data.action = actions[0]
     AN.exporter([arm, modele], os.path.join(dossier_unity, "Coureurs", f"{nom}.fbx"), anime=True)
 
