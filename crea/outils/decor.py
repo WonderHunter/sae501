@@ -16,12 +16,18 @@ HAUT = Vector((0, 0, 1))
 # Matériaux (mis en cache pour ne pas en créer des centaines)
 # ---------------------------------------------------------------------------
 _cache = {}
+# matière des faces (textures du jeu, voir outils/textures.py) quand mat() ne la précise pas :
+# on peut la changer le temps de fabriquer un objet (canards en plastique, etc.)
+MATIERE_DEFAUT = "defaut"
 
 
-def mat(hexa, rugosite=0.4, vernis=0.4, alpha=1.0, emission=0.0):
-    cle = (hexa, rugosite, vernis, alpha, emission)
+def mat(hexa, rugosite=0.4, vernis=0.4, alpha=1.0, emission=0.0, matiere=None):
+    matiere = matiere or MATIERE_DEFAUT
+    cle = (hexa, rugosite, vernis, alpha, emission, matiere)
     if cle not in _cache or _cache[cle].name not in bpy.data.materials:
-        _cache[cle] = A.materiau(f"Decor {hexa}", hexa, rugosite, vernis, alpha, emission)
+        m = A.materiau(f"Decor {hexa} {matiere}", hexa, rugosite, vernis, alpha, emission)
+        m["matiere"] = matiere
+        _cache[cle] = m
     return _cache[cle]
 
 
@@ -178,6 +184,7 @@ class Lot:
         self.nom = nom
         self.materiaux = list(materiaux)
         self.sommets, self.faces, self.indices = [], [], []
+        self.uvs = {}   # face -> coordonnées de texture de ses coins (voir face)
 
     def indice(self, m):
         if m not in self.materiaux:
@@ -238,9 +245,12 @@ class Lot:
                                    base + i * nb + (j + 1) % nb])
                 self.indices.append(i_mat)
 
-    def face(self, m, points):
+    def face(self, m, points, uv=None):
+        """uv : coordonnées de texture de chaque coin (en mètres, ou 0..1 pour un carreau), sinon projection dans le jeu."""
         base = len(self.sommets)
         self.sommets.extend(tuple(p) for p in points)
+        if uv is not None:
+            self.uvs[len(self.faces)] = [tuple(q) for q in uv]
         self.faces.append(list(range(base, base + len(points))))
         self.indices.append(self.indice(m))
 
@@ -261,6 +271,21 @@ class Lot:
         donnees.polygons.foreach_set("material_index", self.indices)
         donnees.polygons.foreach_set("use_smooth", [lisse] * len(self.faces))
         donnees.update()
+        uvs = self.uvs
+        if uvs:
+            # calque "UV" (le 1er) : coordonnées des faces qui en ont ; "Avec UV" (attribut de face) les signale au jeu
+            import numpy as np
+            debut = np.empty(len(self.faces), dtype=np.int64)
+            donnees.polygons.foreach_get("loop_start", debut)
+            valeurs = np.zeros((len(donnees.loops), 2), dtype=np.float32)
+            avec = np.zeros(len(self.faces), dtype=bool)
+            for f, coins in uvs.items():
+                valeurs[debut[f]:debut[f] + len(coins)] = coins
+                avec[f] = True
+            calque = donnees.uv_layers.new(name="UV")
+            calque.data.foreach_set("uv", valeurs.ravel())
+            attr = donnees.attributes.new("Avec UV", "BOOLEAN", "FACE")
+            attr.data.foreach_set("value", avec)
         obj = bpy.data.objects.new(self.nom, donnees)
         bpy.context.scene.collection.objects.link(obj)
         for m in self.materiaux:

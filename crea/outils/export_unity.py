@@ -5,6 +5,7 @@
 # Pourquoi cuire les couleurs : les matériaux procéduraux de Blender (dégradés, nacre...) ne passent pas en FBX.
 # On calcule la couleur de chaque sommet (canal alpha = force de l'émission) et Unity n'a besoin que d'un shader
 # "couleurs des sommets" : un seul matériau, donc un seul appel de dessin par objet.
+import math
 import os
 import sys
 
@@ -102,6 +103,59 @@ def cuire(obj):
             c = fonction(sommets[boucles[li].vertex_index].co)
             valeurs[li * 4:li * 4 + 4] = (c[0], c[1], c[2], emission)
     attr.data.foreach_set("color", valeurs)
+    ecrire_matieres(obj)
+
+
+# Profondeur sous l'eau (pour les caustiques du jeu) : fonction (x, y, z) du monde -> mètres sous la surface (0 au sec).
+# Réglée par le script du niveau avant l'export ; None : rien sous l'eau.
+PROFONDEUR = None
+
+
+def ecrire_matieres(obj):
+    """Calques de coordonnées pour le shader Plouf/Decor du jeu :
+    0 « UV » : coordonnées de texture des faces qui en ont (carreaux, tuyaux, briques) ;
+    1 « Lightmap » : refait par Unity (éclairage précalculé) ;
+    2 « Matiere » : u = n° de la matière (outils/textures.py) + 32 si la face a des coordonnées, v = profondeur sous l'eau."""
+    import numpy as np
+    import textures as T
+    me = obj.data
+    nf, nl = len(me.polygons), len(me.loops)
+    if nf == 0:
+        return
+    noms = [l.name for l in me.uv_layers]
+    premier = "UV" if "UV" in noms else (noms[0] if noms else None)
+    for nom in noms:
+        if nom != premier:
+            me.uv_layers.remove(me.uv_layers[nom])
+    if premier is None:
+        me.uv_layers.new(name="UV")
+    else:
+        me.uv_layers[premier].name = "UV"
+    index = np.array([T.INDEX.get((m.get("matiere") if m is not None else None) or "defaut", 0) for m in me.materials] or [0])
+    mi = np.empty(nf, dtype=np.int64)
+    me.polygons.foreach_get("material_index", mi)
+    code = index[np.minimum(mi, len(index) - 1)]
+    a = me.attributes.get("Avec UV")
+    if a is not None and a.domain == "FACE":
+        avec = np.zeros(nf, dtype=bool)
+        a.data.foreach_get("value", avec)
+        code = code + 32 * avec
+    total = np.empty(nf, dtype=np.int64)
+    me.polygons.foreach_get("loop_total", total)
+    code_boucle = np.repeat(code, total).astype(np.float32)
+    prof = np.zeros(nl, dtype=np.float32)
+    if PROFONDEUR is not None:
+        sommets_boucle = np.empty(nl, dtype=np.int64)
+        me.loops.foreach_get("vertex_index", sommets_boucle)
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        mw = np.array(obj.matrix_world)
+        co = co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+        par_sommet = np.array([PROFONDEUR(x, y, z) for x, y, z in co], dtype=np.float32)
+        prof = par_sommet[sommets_boucle]
+    me.uv_layers.new(name="Lightmap")
+    calque = me.uv_layers.new(name="Matiere")
+    calque.data.foreach_set("uv", np.stack([code_boucle, prof], axis=1).ravel())
 
 
 def un_seul_materiau(obj):
@@ -110,13 +164,50 @@ def un_seul_materiau(obj):
     obj.data.materials.append(m)
 
 
+def souder(obj, angle=40.0):
+    """Soude les sommets confondus (chaque face d'un Lot a les siens) et rend vives les arêtes de plus de 'angle' degrés :
+    tuyaux et cuvette vraiment lisses, boîtes nettes, et des morceaux d'un seul tenant pour les lightmaps du jeu."""
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+    limite = math.radians(angle)
+    for e in bm.edges:
+        if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > limite:
+            e.smooth = False
+    bm.to_mesh(me)
+    bm.free()
+
+
+def uv_lightmap(objets, angle=60.0, marge=0.012):
+    """Coordonnées des lightmaps (calque « Lightmap ») : projection intelligente objet par objet, sur les sommets soudés
+    (les carreaux d'un mur forment un seul morceau). Unity ne les recalcule pas (il couperait à chaque carreau)."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objets:
+        me = o.data
+        if o.type != "MESH" or "Lightmap" not in me.uv_layers or len(me.polygons) == 0:
+            continue
+        actif = me.uv_layers.active_index
+        me.uv_layers.active = me.uv_layers["Lightmap"]
+        bpy.context.view_layer.objects.active = o
+        o.select_set(True)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=marge, area_weight=0.0,
+                                 correct_aspect=True, scale_to_bounds=False)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        o.select_set(False)
+        me.uv_layers.active_index = actif
+
+
 def preparer(objets):
-    """Convertit, cuit les couleurs, met un seul matériau. Renvoie les maillages prêts."""
+    """Convertit, soude, cuit les couleurs, met un seul matériau. Renvoie les maillages prêts."""
     objets = en_maillage(objets)
     prets = []
     for o in objets:
         if o.type != "MESH" or len(o.data.polygons) == 0:
             continue
+        souder(o)
         cuire(o)
         if len(o.data.polygons) == 0:
             continue
@@ -183,6 +274,11 @@ def decouper(objets, taille=80.0, minimum=4000):
             couleurs = np.empty((nv if par_sommet else nl) * 4, dtype=np.float32)
             attr.data.foreach_get("color", couleurs)
             couleurs = couleurs.reshape(-1, 4)
+        calques_uv = []
+        for calque in me.uv_layers:
+            uv = np.empty(nl * 2, dtype=np.float32)
+            calque.data.foreach_get("uv", uv)
+            calques_uv.append((calque.name, uv.reshape(-1, 2)))
 
         mw = np.array(o.matrix_world)
         centres = centres.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
@@ -212,6 +308,8 @@ def decouper(objets, taille=80.0, minimum=4000):
                 a = m.color_attributes.new("Col", "FLOAT_COLOR", "POINT" if par_sommet else "CORNER")
                 a.data.foreach_set("color", (couleurs[utilises] if par_sommet else couleurs[boucles]).ravel())
                 m.color_attributes.active_color = a
+            for nom, uv in calques_uv:
+                m.uv_layers.new(name=nom, do_init=False).data.foreach_set("uv", uv[boucles].ravel())
             m.normals_split_custom_set([tuple(n) for n in normales[boucles]])
             for mat in me.materials:
                 m.materials.append(mat)

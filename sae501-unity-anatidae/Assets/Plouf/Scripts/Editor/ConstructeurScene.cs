@@ -22,6 +22,7 @@ namespace Plouf.Editeur
         public struct Circuit
         {
             public string fichier, titre, scene;
+            public bool dehors;   // en plein air malgré ses maillages de collision (toboggans du parc aquatique)
             public string Chemin => $"{Racine}/Scenes/{scene}.unity";
         }
 
@@ -31,6 +32,7 @@ namespace Plouf.Editeur
             new Circuit { fichier = "volcan_plouf", titre = "Volcan Plouf", scene = "Course_VolcanPlouf" },
             new Circuit { fichier = "tout_a_l_egout", titre = "Tout à l'égout", scene = "Course_ToutALEgout" },
             new Circuit { fichier = "aquarium_englouti", titre = "L'aquarium englouti", scene = "Course_Aquarium" },
+            new Circuit { fichier = "grand_plongeon", titre = "Le grand plongeon", scene = "Course_Parc", dehors = true },
         };
 
         public static string CheminScene => Circuits[0].Chemin;
@@ -141,6 +143,23 @@ namespace Plouf.Editeur
             RenderSettings.ambientEquatorColor = new Color(0.55f, 0.74f, 0.85f);
             RenderSettings.ambientGroundColor = new Color(0.3f, 0.4f, 0.5f);
 
+            var json = AssetDatabase.LoadAssetAtPath<TextAsset>($"{Racine}/Donnees/{circuit.fichier}.json");
+            var d = JsonUtility.FromJson<DonneesPiste>(json.text);
+            // niveaux à l'éclairage précalculé (lightmaps, textures des matières) : voir ConstructeurEclairage
+            Material matDecor = null, matDecorFondu = null;
+            if (d.Eclaire)
+            {
+                ConstructeurEclairage.ReglerProjet();
+                matDecor = ConstructeurEclairage.MateriauDecor("Decor", false);
+                matDecorFondu = ConstructeurEclairage.MateriauDecor("DecorFondu", true);
+                matEauEgout = ConstructeurEclairage.MateriauEau("EauEgoutVive", new Color(0.4f, 0.8f, 0.62f, 0.7f), 0.35f, 10f);
+                matEauCuvette = ConstructeurEclairage.MateriauEau("EauCuvetteVive", new Color(0.62f, 0.95f, 1f, 0.55f), 0.32f, 7f);
+                // particules éclairées par les sondes (une bulle n'est plus blanche fluo dans un tuyau sombre)
+                matParticules = Materiau("ParticulesEclairees", "Plouf/Particules", null);
+                // coureurs éclairés par les sondes de lumière (lumière principale, liseré, reflets) : voir Coureur.shader
+                matCoureurs = Materiau("CoureursEclaires", "Plouf/Coureur", m => m.SetFloat("_Brillance", 0.6f));
+            }
+
             // --- le niveau ------------------------------------------------------------
             var fbxNiveau = AssetDatabase.LoadAssetAtPath<GameObject>($"{Racine}/Modeles/Niveaux/{circuit.fichier}.fbx");
             var niveau = (GameObject)PrefabUtility.InstantiatePrefab(fbxNiveau);
@@ -156,6 +175,16 @@ namespace Plouf.Editeur
                     rendu.gameObject.AddComponent<MeshCollider>();
                     Object.DestroyImmediate(rendu);
                     collisions++;
+                    continue;
+                }
+                // rayons de soleil (Tout à l'égout) : additifs, ni ombre, ni lumière cuite
+                if (nom == "Rayons soleil")
+                {
+                    rendu.sharedMaterial = Materiau("RayonsSoleil", "Plouf/Rayons", m => m.SetFloat("_Force", 0.055f));
+                    rendu.shadowCastingMode = ShadowCastingMode.Off;
+                    rendu.receiveShadows = false;
+                    rendu.lightProbeUsage = LightProbeUsage.Off;
+                    rendu.reflectionProbeUsage = ReflectionProbeUsage.Off;
                     continue;
                 }
                 // seuls les coureurs font des ombres : le décor en projetant coûtait très cher (tout le niveau redessiné)
@@ -181,12 +210,23 @@ namespace Plouf.Editeur
                 {
                     rendu.shadowCastingMode = ShadowCastingMode.Off;
                     rendu.receiveShadows = false;
+                    continue;
                 }
-                else if (nom == "Tourbillon") rendu.gameObject.AddComponent<Tourbillon>();
-                else GameObjectUtility.SetStaticEditorFlags(rendu.gameObject, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);
+                if (nom == "Tourbillon") rendu.gameObject.AddComponent<Tourbillon>();
+                if (d.Eclaire)
+                {
+                    ConstructeurEclairage.PreparerDecor(rendu, nom, matDecor, matDecorFondu);
+                    continue;
+                }
+                if (nom != "Tourbillon") GameObjectUtility.SetStaticEditorFlags(rendu.gameObject, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);
                 if (sol) rendu.gameObject.AddComponent<MeshCollider>();
             }
-            if (collisions > 0)
+            if (d.Eclaire)
+            {
+                ConstructeurEclairage.Eclairer(d, soleil, circuit.Chemin);
+                if (d.AJets) ConstructeurEclairage.Gerbes(d, circuit.fichier, matParticules, niveau.transform);
+            }
+            else if (collisions > 0 && !circuit.dehors)
             {
                 // à l'intérieur (égouts, tuyaux, salle de bain) : lumière d'ambiance plus neutre
                 RenderSettings.ambientSkyColor = new Color(0.78f, 0.8f, 0.9f);
@@ -196,10 +236,8 @@ namespace Plouf.Editeur
             }
 
             // --- la piste et les bonus ----------------------------------------------------
-            var json = AssetDatabase.LoadAssetAtPath<TextAsset>($"{Racine}/Donnees/{circuit.fichier}.json");
             var piste = new GameObject("Piste").AddComponent<Piste>();
             piste.fichier = json;
-            var d = JsonUtility.FromJson<DonneesPiste>(json.text);
             var bonus = new GameObject("Bonus").transform;
 
             foreach (var a in d.anneaux)
@@ -237,6 +275,17 @@ namespace Plouf.Editeur
             var coureurs = new List<Coureur>();
             foreach (var fiche in Fiches)
                 coureurs.Add(Coureur(fiche, conteneur, matCoureurs, matFantome, glisse));
+            if (d.Eclaire)
+            {
+                // le soleil est cuit (pas d'ombre en temps réel) : une ombre ronde sous chaque coureur le pose sur le décor
+                var matOmbre = Materiau("OmbreRonde", "Plouf/OmbreRonde", null);
+                foreach (var c in coureurs)
+                {
+                    var ombre = c.gameObject.AddComponent<OmbreRonde>();
+                    ombre.materiau = matOmbre;
+                    foreach (var r in c.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+                }
+            }
 
             // --- caméras, HUD, menus ----------------------------------------------------------
             var cameras = new CameraPoursuite[2];
@@ -254,6 +303,13 @@ namespace Plouf.Editeur
                     go.AddComponent<AudioListener>();
                 }
                 cameras[j] = go.AddComponent<CameraPoursuite>();
+                if (d.Eclaire)
+                {
+                    // halo, tons de cinéma, antialiasing : l'image est calculée en HDR
+                    cam.allowHDR = true;
+                    cam.allowMSAA = false;
+                    go.AddComponent<PostRendu>().shader = Shader.Find("Hidden/Plouf/PostRendu");
+                }
                 huds[j] = new GameObject($"HUD J{j + 1}").AddComponent<Hud>();
             }
             var menus = new GameObject("Menus").AddComponent<Menus>();
@@ -500,6 +556,13 @@ namespace Plouf.Editeur
                 {
                     imp.importAnimation = false;
                     imp.animationType = ModelImporterAnimationType.None;
+                }
+                // coordonnées des lightmaps : faites dans Blender (export_unity.uv_lightmap), sur les sommets soudés ;
+                // Unity couperait à chaque changement de couleur ou de carreau (des milliers de petits morceaux)
+                if (imp.generateSecondaryUV)
+                {
+                    change = true;
+                    imp.generateSecondaryUV = false;
                 }
                 if (change) imp.SaveAndReimport();
                 if (anime) NommerClips(imp);

@@ -95,7 +95,7 @@ namespace Plouf
         readonly Dictionary<Camera, CameraPoursuite> poursuites = new Dictionary<Camera, CameraPoursuite>();
         readonly Dictionary<string, Color> couleurs = new Dictionary<string, Color>();
 
-        /// <summary>Hauteur de l'eau là où est la caméra (un peu derrière le coureur qu'elle suit) et brume du milieu.</summary>
+        /// <summary>Hauteur de l'eau là où est la caméra et brume du milieu (lus à l'avancement de la caméra elle-même).</summary>
         float Niveau(Camera camera, out AmbianceDonnees milieu)
         {
             milieu = null;
@@ -104,9 +104,9 @@ namespace Plouf
             if (!poursuites.TryGetValue(camera, out var poursuite))
                 poursuites[camera] = poursuite = camera.GetComponent<CameraPoursuite>();
             if (poursuite == null || poursuite.Coureur == null) return Seabob.NiveauMer;
-            float s = poursuite.Coureur.S - 4f;
+            float s = poursuite.AMesure ? poursuite.SCamera : poursuite.Coureur.S - 4f;
             milieu = piste.Ambiance(s);
-            return piste.Surface(s);
+            return piste.Surface(s, camera.transform.position);
         }
 
         Color Couleur(string hexa, Color defaut)
@@ -141,6 +141,7 @@ namespace Plouf
             taille.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.2f, 1f), new Keyframe(0.8f, 1f), new Keyframe(1f, 0f)));
             var rendu = go.GetComponent<ParticleSystemRenderer>();
             if (Effets.Materiau != null) rendu.sharedMaterial = Effets.Materiau;
+            rendu.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.BlendProbes;
             rendu.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             rendu.receiveShadows = false;
             var em = ps.emission;

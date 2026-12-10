@@ -31,11 +31,16 @@ CENTRE_PX = (1265, 640)        # centre de la cuvette sur la photo -> origine
 EAU_EGOUT, SOL, EAU_CUVETTE = 0.0, 14.0, 24.0
 SURFACE_TUYAU = 1000.0         # les tuyaux sont pleins : la surface est très haut
 DECAL, R_IN, R_OUT = 4.0, 8.0, 9.0   # axe des tuyaux au-dessus de la piste, rayon intérieur, rayon extérieur
+BEC = 8.0                      # le tuyau de cuivre sort de la paroi de la cuvette en bec, sur BEC m le long de la piste
 # canal des égouts (coupe) : chenal, quais, murs, voûte
 CHENAL, QUAI, FOND_CANAL, Z_QUAI, Z_MUR, VOUTE = 10.0, 13.0, -6.0, 1.5, 4.0, 9.0
 # salle de bain
 MURS = (-125.0, 175.0, -150.0, 165.0)  # x min, x max, y min, y max
 PLAFOND = 240.0
+# soleil qui entre par la fenêtre (direction où va la lumière) : une grande tache dorée sur le sol et la cuvette
+SOLEIL = Vector((-0.35, -0.75, -0.56)).normalized()
+# gerbes : les tuyaux pleins qui débouchent à l'air crachent leur eau (balistique : la gerbe s'élargit un peu en tombant)
+GRAVITE, ETALEMENT = 9.81, 0.12
 
 # tracé relevé sur la photo, dans l'ordre du tour (pixels), et hauteur de la piste à chaque point
 TRACE_PX = [(480, 625), (598, 648), (700, 715), (850, 778), (945, 730), (1005, 600), (1065, 495), (1200, 448), (1390, 402),
@@ -203,12 +208,26 @@ class Cylindre:
             return False
         return ((p - a) - t * le_long).length < self.rayon
 
+    def distance(self, p, loin):
+        """Distance de p à l'axe, dans la longueur du tuyau ; loin + 1 si c'est plus loin que « loin » ou au-delà des bouts."""
+        p = Vector(p)
+        _co, i, d = self.arbre.find(p)
+        if d > loin + 2:
+            return loin + 1
+        a, t = self.axes[i], self.tangentes[i]
+        le_long = (p - a).dot(t)
+        if (i == 0 and le_long < 0) or (i == len(self.axes) - 1 and le_long > 0):
+            return loin + 1
+        return ((p - a) - t * le_long).length
+
 
 # ---------------------------------------------------------------------------
 # Faces orientées et bandes avec une couleur par face
 # ---------------------------------------------------------------------------
-def bande(lot, rangs, couleur, ferme=False, garder=None):
-    """Quadrilatères entre des rangées de points ; couleur(i, j) -> matériau ; garder(points) -> False pour sauter une face."""
+def bande(lot, rangs, couleur, ferme=False, garder=None, uv=None, poser=None):
+    """Quadrilatères entre des rangées de points ; couleur(i, j) -> matériau ; garder(points) -> False pour sauter une face ;
+    uv(i, j) -> coordonnées de texture (en mètres) du point j de la rangée i ; poser(lot, matériau, points, uv) : pose la face
+    (par défaut lot.face ; Niveau.percer la découpe au ras des tuyaux qui la traversent)."""
     n, k = len(rangs), len(rangs[0])
     for i in range(n if ferme else n - 1):
         a, b = rangs[i], rangs[(i + 1) % n]
@@ -216,16 +235,42 @@ def bande(lot, rangs, couleur, ferme=False, garder=None):
             quad = [a[j], b[j], b[j + 1], a[j + 1]]
             if garder is not None and not garder(quad):
                 continue
-            lot.face(couleur(i, j), quad)
+            coins = None if uv is None else [uv(i, j), uv(i + 1, j), uv(i + 1, j + 1), uv(i, j + 1)]
+            if poser is None:
+                lot.face(couleur(i, j), quad, uv=coins)
+            else:
+                poser(lot, couleur(i, j), quad, coins)
 
 
-def face_vers(lot, m, points, direction):
+def bilineaire(coins, u, v):
+    """Point (ou uv) d'un quadrilatère [a, b, c, d] : a en (0, 0), b en (1, 0), c en (1, 1), d en (0, 1)."""
+    a, b, c, d = coins
+    return tuple(a[k] * (1 - u) * (1 - v) + b[k] * u * (1 - v) + c[k] * u * v + d[k] * (1 - u) * v for k in range(len(a)))
+
+
+def face_vers(lot, m, points, direction, uv=None):
     """Face tournée vers 'direction' (on inverse l'ordre des sommets si besoin)."""
     p = [Vector(q) for q in points]
     normale = (p[1] - p[0]).cross(p[-1] - p[0])
     if len(p) > 3:
         normale += (p[2] - p[1]).cross(p[0] - p[1])
-    lot.face(m, p if normale.dot(Vector(direction)) >= 0 else list(reversed(p)))
+    if normale.dot(Vector(direction)) >= 0:
+        lot.face(m, p, uv=uv)
+    else:
+        lot.face(m, list(reversed(p)), uv=None if uv is None else list(reversed(uv)))
+
+
+def longueurs(profil):
+    """Distance cumulée le long d'une coupe (u, z) : coordonnée de texture qui suit la paroi."""
+    d = [0.0]
+    for (u0, z0), (u1, z1) in zip(profil, profil[1:]):
+        d.append(d[-1] + math.hypot(u1 - u0, z1 - z0))
+    return d
+
+
+def tour_uv(rayon, echelle=6.0):
+    """Tour d'un tuyau en mètres, arrondi à un nombre entier de répétitions de la texture (pas de raccord)."""
+    return max(1, round(2 * math.pi * rayon / echelle)) * echelle
 
 
 def centre_face(quad):
@@ -353,6 +398,12 @@ class Cuvette:
         rho = math.hypot(x, y) / self.r_eau(math.atan2(y, x))
         return interpoler(INTERIEUR[:N_INTERIEUR - 7], rho)
 
+    def z_interieur(self, x, y):
+        """Hauteur de la surface intérieure de la cuvette (fond, puis paroi) au-dessus de (x, y) ; plus loin que le haut de la
+        paroi : le haut du bord (on est dans la porcelaine)."""
+        rho = math.hypot(x, y) / self.r_eau(math.atan2(y, x))
+        return interpoler(INTERIEUR, rho) if rho <= INTERIEUR[-1][0] else LEVRE[1][1]
+
     def rayon_paroi(self, angle, z):
         """Rayon de la paroi intérieure à la hauteur z (au-dessus de l'eau)."""
         rho = interpoler([(zz, rr) for rr, zz in INTERIEUR[N_INTERIEUR - 8:]], z)
@@ -372,14 +423,16 @@ class Niveau:
         self.s_c0 = so(25) + 8                  # le tuyau qui descend crache dans le canal
         self.cuvette = Cuvette(c, so(5), so(15))
         cu = self.cuvette
-        # bouche du tuyau de cuivre : là où son axe traverse la paroi de la cuvette
+        # bouche du tuyau de cuivre : BEC m après que son axe a traversé la paroi de la cuvette. Le tuyau entre en biais
+        # dans la paroi (qui penche) : quand la bouche était au ras de la paroi, son bas restait dedans, et on ressortait
+        # du tuyau dans le creux de la porcelaine. En bec, toute la bouche est dans la cuvette (le reste : voir rampe).
         s = so(3)
         while s < so(6):
             a = axe(c, s)
             if math.hypot(a.x, a.y) < cu.rayon_paroi(math.atan2(a.y, a.x), max(a.z, EAU_CUVETTE)):
                 break
             s += 0.25
-        self.s_bec = s
+        self.s_bec = s + BEC
         # trou du siphon : là où l'axe du tuyau passe sous la porcelaine
         s = so(14)
         while s < so(17):
@@ -419,11 +472,52 @@ class Niveau:
     def surface(self, s):
         return (EAU_EGOUT, SURFACE_TUYAU, EAU_CUVETTE)[self.milieu(s)]
 
-    def hors_tuyaux(self, quad):
-        """Face à garder : son centre est hors des tuyaux et aucun de ses coins n'entre à l'intérieur d'un tuyau."""
-        if any(t.dedans(centre_face(quad)) for t in self.trous):
-            return False
-        return not any(t.dedans(q) for t in self.interieurs for q in quad)
+    def profondeur(self, x, y, z):
+        """Mètres d'eau au-dessus d'un point du décor (0 au sec) : le jeu y dessine les caustiques et teinte la lumière."""
+        p = Vector((x, y, z))
+        if any(t.dedans(p) for t in self.interieurs):
+            return -5.0                     # tuyaux pleins : caustiques, mais la lumière vient des néons (< 0 : pas d'absorption)
+        if z < EAU_EGOUT:
+            return EAU_EGOUT - z
+        cu = self.cuvette
+        if z < EAU_CUVETTE and math.hypot(x, y) < cu.r_eau(math.atan2(y, x)) * 1.05 and z > cu.z_porcelaine(x, y) - 0.6:
+            return EAU_CUVETTE - z
+        return 0.0
+
+    def percer(self, lot, m, quad, uv=None, pas=0.45):
+        """Pose une face (cuvette, sol, eau, collision) percée au ras des tuyaux qui la traversent. Près d'un tuyau, la face
+        est coupée en quatre, encore et encore, mais seulement là où passe le bord du tuyau (morceaux de « pas » m au plus) ;
+        on ne garde que les morceaux dont le centre est dans l'épaisseur de la paroi du tuyau ou dehors (jamais à
+        l'intérieur) : le bord coupé reste caché entre l'intérieur et l'extérieur du tuyau. Plus de jour entre la porcelaine
+        et le tuyau, et plus de trou par où passer sous le décor (avant, on retirait des faces entières de 4 à 6 m)."""
+        points = [Vector(q) for q in quad]
+
+        def distance(q, loin):
+            return min(t.distance(q, loin) for t in self.trous)
+
+        def morceau(u0, v0, u1, v1):
+            uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+            pts = [Vector(bilineaire(points, u, v)) for u, v in uvs]
+            centre = centre_face(pts)
+            cote_u = max((pts[1] - pts[0]).length, (pts[2] - pts[3]).length)
+            cote_v = max((pts[3] - pts[0]).length, (pts[2] - pts[1]).length)
+            cote = max(cote_u, cote_v)
+            loin = R_OUT + cote + 1
+            if min(distance(q, loin) for q in pts + [centre]) > R_OUT + cote:
+                lot.face(m, pts, uv=None if uv is None else [bilineaire(uv, u, v) for u, v in uvs])   # loin des tuyaux : entière
+                return
+            if cote <= pas:
+                if distance(centre, R_OUT) < R_OUT - 0.35 or any(distance(q, R_OUT) < R_IN + 0.3 for q in pts):
+                    return
+                lot.face(m, pts, uv=None if uv is None else [bilineaire(uv, u, v) for u, v in uvs])
+                return
+            us = (u0, (u0 + u1) / 2, u1) if cote_u > pas else (u0, u1)
+            vs = (v0, (v0 + v1) / 2, v1) if cote_v > pas else (v0, v1)
+            for a, b in zip(us, us[1:]):
+                for c, d in zip(vs, vs[1:]):
+                    morceau(a, c, b, d)
+
+        morceau(0.0, 0.0, 1.0, 1.0)
 
     # --- canal des égouts ---------------------------------------------------------------
     def profil_canal(self):
@@ -440,37 +534,39 @@ class Niveau:
         c, L = self.c, self.c.longueur
         profil = self.profil_canal()
         k_voute = 10  # les points 10 et suivants sont la voûte
-        briques = [D.mat("6B4A7A", 0.8, 0.0), D.mat("5A3D6A", 0.8, 0.0)]
-        voute_m = [D.mat("4E3560", 0.8, 0.0), D.mat("432D55", 0.8, 0.0)]
-        vase = [D.mat("2F6B4F", 0.5, 0.3), D.mat("3A7D5A", 0.5, 0.3)]
-        quai_m, bord_m = D.mat("6E6A88", 0.7, 0.0), D.mat(A.JAUNE, 0.5, 0.2)
+        # les briques, dalles et la vase viennent des textures (outils/textures.py) : une couleur par zone suffit
+        brique, voute_m = D.mat("6B4A7A", 0.8, 0.0, matiere="brique"), D.mat("5B4270", 0.8, 0.0, matiere="brique")
+        # parois du chenal : les briques descendent jusqu'à l'eau, verdies par l'humidité (la vase, tachée d'algues,
+        # ne reste qu'au fond, sous l'eau)
+        vase, fond = D.mat("4F7062", 0.8, 0.0, matiere="brique"), D.mat("285C44", 0.5, 0.3, matiere="vase")
+        quai_m, bord_m = D.mat("6E6A88", 0.7, 0.0, matiere="pierre"), D.mat(A.JAUNE, 0.5, 0.2, matiere="plastique")
         debut, fin = self.s_c0, self.s_c1 + L
         pas = 1.5 if EXPORT else 1.0
         n = int((fin - debut) / pas)
         abscisses = [debut + (fin - debut) * i / n for i in range(n + 1)]
         rangs = [self.coupe(s, profil) for s in abscisses]
+        arc = longueurs(profil)
 
         def couleur(i, j):
-            k = int(abscisses[i] / 2.0)
             if j >= k_voute:
-                return voute_m[(k + j) % 2]
+                return voute_m
             if j in (0, 9):     # murs au-dessus des quais
-                return briques[(k + j) % 2]
+                return brique
             if j in (2, 7):     # bords du chenal
-                return vase[(k // 2) % 2]
+                return vase
             if j in (1, 8):     # quais
                 return quai_m
-            return vase[0]      # fond du chenal
+            return fond         # fond du chenal
 
         murs = D.Lot("Canal", [])
-        bande(murs, [r[:k_voute + 1] for r in rangs], couleur)
+        bande(murs, [r[:k_voute + 1] for r in rangs], couleur, uv=lambda i, j: (abscisses[i], arc[j]))
         murs.fin(lisse=False)
         toit = D.Lot("Voute du canal", [])
-        bande(toit, [r[k_voute:] for r in rangs], lambda i, j: couleur(i, j + k_voute))
+        bande(toit, [r[k_voute:] for r in rangs], lambda i, j: couleur(i, j + k_voute), uv=lambda i, j: (abscisses[i], arc[j + k_voute]))
         toit.fin(lisse=True)["perso"] = "toit"
         # liserés jaunes au bord des quais, lampes, petits tuyaux sous la voûte
         deco = D.Lot("Canal deco", [])
-        lampe_m, ferraille = D.mat("D7FF8A", 0.3, 0.2, emission=4.0), D.mat("8C86A8", 0.4, 0.6)
+        lampe_m, ferraille = D.mat("D7FF8A", 0.3, 0.2, emission=4.0, matiere="lampe"), D.mat("8C86A8", 0.4, 0.6, matiere="metal")
         lampes = []
         for i in range(n):
             s0, s1 = abscisses[i], abscisses[i + 1]
@@ -483,7 +579,7 @@ class Niveau:
             cote = 1 if k % 2 else -1
             p = self.coupe(s, [(cote * (QUAI - 0.4), Z_MUR - 0.6)])[0]
             deco.boite(lampe_m, p, (0.8, 0.8, 0.8))
-            lampes.append(self.coupe(s, [(cote * (QUAI - 2.5), Z_MUR - 1.0)])[0])
+            lampes.append(self.coupe(s, [(cote * (CHENAL - 1.5), Z_MUR + 1.2)])[0])
             s, k = s + 16, k + 1
         for cote in (-1, 1):
             u = cote * (QUAI - 2.2)
@@ -512,7 +608,7 @@ class Niveau:
     def mur_perce(self, s, profil, vers, murs_lot=None, collision=None, n=None):
         """Mur au bout du canal, avec le trou rond du tuyau (bouche intérieure). vers : 1 = vers l'avant de la piste."""
         c = self.c
-        n = n or (20 if EXPORT else 28)
+        n = n or (36 if EXPORT else 28)
         o = axe(c, s)
         zc = o.z
         t, nh, b = cadre(c, s)
@@ -534,7 +630,7 @@ class Niveau:
                     meilleur = min(meilleur, tt)
             return meilleur
 
-        m = D.mat("5A3D6A", 0.8, 0.0)
+        m = D.mat("5A3D6A", 0.8, 0.0, matiere="brique")
         lot = D.Lot("Bout du canal", [])
         direction = c.tangente(s) * vers
         p = c.centre(s)
@@ -548,50 +644,108 @@ class Niveau:
             if collision is not None:
                 face_vers(collision, collision.materiaux[0], quad, direction)
         # cerclage autour de la bouche
-        lot.tore(D.mat("8C86A8", 0.4, 0.6), o, R_IN + 0.3, 0.6, direction=t, segments=(32, 8))
+        lot.tore(D.mat("8C86A8", 0.4, 0.6, matiere="metal"), o, R_IN + 0.3, 0.6, direction=t, segments=(32, 8))
         lot.fin(lisse=False)
 
     # --- tuyaux ---------------------------------------------------------------------------
     def couleurs_tuyau(self, s):
-        """(base, joint, bande lumineuse) selon l'endroit."""
+        """(base, joint, bande lumineuse, matière) selon l'endroit."""
         so = self.so
         if self.dans(s, self.s_c1, self.s_bec):
-            return "D9743A", "8E451C", "FFC46B"          # cuivre
+            return "D9743A", "8E451C", "FFC46B", "cuivre"
         if self.dans(s, self.s_trou - 5, so(16) + 6):
-            return "F2EFE8", "B9C6D8", "9FF7FF"          # porcelaine (dans les toilettes)
+            return "F2EFE8", "B9C6D8", "9FF7FF", "porcelaine"   # dans les toilettes
         if self.dans(s, so(16) + 6, so(22)):
-            return "3B82E0", "1F4FA0", "C5FAFE"          # PVC bleu (le S derrière les toilettes)
-        return "4B3570", "2B1C45", "FFB35A"              # fonte (la descente vers les égouts)
+            return "3B82E0", "1F4FA0", "C5FAFE", "pvc"          # le S bleu derrière les toilettes
+        return "4B3570", "2B1C45", "FFB35A", "fonte"            # la descente vers les égouts
+
+    def rampe(self, visuel, collision, mat, s_bout, vers):
+        """Bouche d'un tuyau à moitié sous la porcelaine (le siphon part du fond de la cuvette ; le bas de la bouche du
+        cuivre est dans la paroi) : sous la ligne du fond de la cuvette, il ne faut pas pouvoir ressortir à reculons sous le
+        décor (ni dans le creux de la porcelaine). Pas avec un mur plat dans la bouche (vu de dedans, le tuyau avait l'air bouché) : le fond du tuyau remonte en
+        pente jusqu'au bord du fond de la cuvette, comme une bonde. Visible et en collision ; ses bords sont sur le cercle
+        exact, donc un peu derrière la paroi (polygone) du tuyau, et son bout passe sous la paroi : pas de fente."""
+        c, cu = self.c, self.cuvette
+        o = axe(c, s_bout)
+        _t, nh, b = cadre(c, s_bout)
+        nu, rr = 28, R_IN - 0.005
+        colonnes = [-rr * math.cos(math.pi * k / nu) for k in range(nu + 1)]
+        demi = [math.sqrt(max(rr * rr - u * u, 0.0)) for u in colonnes]
+        depart = []   # hauteur (repère du tuyau) de la ligne de la porcelaine dans le plan de la bouche, par colonne
+        for u, h in zip(colonnes, demi):
+            v = -h
+            while v < h:
+                p = o + nh * u + b * v
+                if p.z >= cu.z_interieur(p.x, p.y) - 0.05:
+                    break
+                v += 0.05
+            depart.append(min(v, h))
+        chute = max(v0 + h for v0, h in zip(depart, demi))
+        if chute < 0.1:
+            return
+        longueur = min(14.0, max(3.0, 2.0 * chute))
+        nl = max(4, math.ceil(longueur / 0.75))
+        abscisses = [s_bout - vers * longueur * i / nl for i in range(nl + 1)]
+        rangs = []
+        for i, s in enumerate(abscisses):
+            f = i / nl
+            q = axe(c, s)
+            _t2, nh2, b2 = cadre(c, s)
+            rangs.append([q + nh2 * u + b2 * (v0 + (-h - 0.6 - v0) * f) for u, h, v0 in zip(colonnes, demi, depart)])
+        for i in range(nl):
+            haut = cadre(c, abscisses[i])[2]
+            for k in range(nu):
+                quad = [rangs[i][k], rangs[i + 1][k], rangs[i + 1][k + 1], rangs[i][k + 1]]
+                uv = [(colonnes[k], abscisses[i]), (colonnes[k], abscisses[i + 1]), (colonnes[k + 1], abscisses[i + 1]), (colonnes[k + 1], abscisses[i])]
+                face_vers(visuel, mat, quad, haut, uv=uv)
+                face_vers(collision, collision.materiaux[0], quad, haut)
+        info(f"rampe au bout {s_bout:.0f} : chute {chute:.1f} m sur {longueur:.1f} m")
 
     def tuyau(self, debut, fin, nom, collision):
         c = self.c
-        n = 20 if EXPORT else 28
+        n = 36 if EXPORT else 28
         pas = 1.5 if EXPORT else 1.0
         k = max(2, int((fin - debut) / pas))
         abscisses = [debut + (fin - debut) * i / k for i in range(k + 1)]
         rangs = [anneau(c, s, R_IN, n) for s in abscisses]
+        tour = 48.0   # m de texture autour du tuyau : multiple de l'échelle de chaque matière (pas de raccord)
         cache = {}
 
-        def m(hexa, emission=0.0, rugosite=0.35):
-            if (hexa, emission) not in cache:
-                cache[(hexa, emission)] = D.mat(hexa, rugosite, 0.5, emission=emission)
-            return cache[(hexa, emission)]
+        def m(hexa, matiere, emission=0.0, rugosite=0.35):
+            if (hexa, matiere, emission) not in cache:
+                cache[(hexa, matiere, emission)] = D.mat(hexa, rugosite, 0.5, emission=emission, matiere=matiere)
+            return cache[(hexa, matiere, emission)]
 
         def couleur(i, j):
             s = (abscisses[i] + abscisses[i + 1]) / 2
-            base, joint, lumiere = self.couleurs_tuyau(s)
+            base, joint, lumiere, matiere = self.couleurs_tuyau(s)
             if (s - debut) % 24 < 1.3:
-                return m(joint)
+                return m(joint, "metal")      # bague de raccord
             a = math.degrees(2 * math.pi * (j + 0.5) / n - math.pi / 2)
             if abs(a - 48) < 7 or abs(a - 132) < 7:
-                return m(lumiere, 1.6, 0.2)
-            if abs(a + 90) < 14:
-                return m(joint)  # fond du tuyau un peu plus sombre
-            return m(base)
+                return m(lumiere, "lampe", 1.6, 0.2)
+            if abs((a + 90 + 180) % 360 - 180) < 14:
+                return m(joint, matiere)      # fond du tuyau un peu plus sombre
+            return m(base, matiere)
+
+        def uv_tuyau(i, j):
+            return (tour * j / n, abscisses[i])
 
         lot = D.Lot(nom, [])
-        bande(lot, rangs, couleur)
+        bande(lot, rangs, couleur, uv=uv_tuyau)
         lot.fin(lisse=True)
+        # lampes (cuites) sous les bandes lumineuses, tous les 12 m : les bandes seules éclairaient à peine le tuyau ;
+        # en course, des flaques de lumière défilent
+        if not hasattr(self, "lampes_tuyaux"):
+            self.lampes_tuyaux = []
+        s = debut + 6.0
+        while s < fin - 3.0:
+            _t, _nh, haut = cadre(c, s)
+            _b, _j, lumiere, matiere = self.couleurs_tuyau(s)
+            # le cuivre renvoie presque toute la lumière (métal) : lampes plus douces, sinon il brûle à l'image
+            force = {"cuivre": 1.3, "porcelaine": 2.0, "pvc": 2.4, "fonte": 2.8}[matiere]
+            self.lampes_tuyaux.append((axe(c, s) + haut * (R_IN * 0.55), lumiere, force))
+            s += 12.0
         # paroi extérieure (seulement là où on peut la voir : au-dessus du sol, ou dans la cuvette)
         dehors = D.Lot(nom + " dehors", [])
         rangs_ext = [anneau(c, s, R_OUT, n, sens=-1) for s in abscisses]
@@ -599,28 +753,34 @@ class Niveau:
 
         def couleur_ext(i, j):
             s = abscisses[i]
-            base, joint, _l = self.couleurs_tuyau(s)
-            return m(joint if (s - debut) % 24 < 1.3 else base)
+            base, joint, _l, matiere = self.couleurs_tuyau(s)
+            return m(joint, "metal") if (s - debut) % 24 < 1.3 else m(base, matiere)
 
         for i in range(k):
             if visibles[i] or visibles[i + 1]:
-                bande(dehors, rangs_ext[i:i + 2], lambda _i, j, i=i: couleur_ext(i, j))
+                bande(dehors, rangs_ext[i:i + 2], lambda _i, j, i=i: couleur_ext(i, j), uv=lambda di, j, i=i: (tour * j / n, abscisses[i + di]))
         # colliers tous les 24 m
         s = debut + 0.6
         while s < fin:
             if axe(c, s).z + R_OUT > SOL - 1:
-                base, joint, _l = self.couleurs_tuyau(s)
-                dehors.tore(m(joint), axe(c, s), R_OUT + 0.2, 0.7, direction=c.tangente(s), segments=(32, 8))
+                joint = self.couleurs_tuyau(s)[1]
+                dehors.tore(m(joint, "metal"), axe(c, s), R_OUT + 0.2, 0.7, direction=c.tangente(s), segments=(32, 8))
             s += 24
-        # bord du tuyau aux bouches qui débouchent dans la cuvette (anneau entre l'intérieur et l'extérieur)
+        # bord du tuyau aux bouches qui débouchent dans la cuvette (anneau entre l'intérieur et l'extérieur) ; couleur prise
+        # un peu dans le tuyau (au bout exact, on est déjà dans la zone suivante : le bord du bec de cuivre sortait violet)
+        if not hasattr(self, "bouches_cuvette"):
+            self.bouches_cuvette = []
         for s_bout, vers in ((debut, -1), (fin, 1)):
             if self.milieu(s_bout + vers * 2) == 2:
+                self.bouches_cuvette.append((s_bout, -vers))
                 ri, re = anneau(c, s_bout, R_IN, n), anneau(c, s_bout, R_OUT, n)
                 for j in range(n):
-                    face_vers(dehors, m(self.couleurs_tuyau(s_bout)[0]), [ri[j], ri[j + 1], re[j + 1], re[j]], c.tangente(s_bout) * vers)
+                    base, _j, _l, matiere = self.couleurs_tuyau(s_bout - vers * 0.5)
+                    face_vers(dehors, m(base, matiere), [ri[j], ri[j + 1], re[j + 1], re[j]], c.tangente(s_bout) * vers)
+                self.rampe(dehors, collision, m(base, matiere), s_bout, vers)
         dehors.fin(lisse=True)
         # flèches au fond : on voit dans quel sens nager
-        fleches = D.Lot(nom + " fleches", [D.mat(A.JAUNE, 0.3, 0.2, emission=2.0)])
+        fleches = D.Lot(nom + " fleches", [D.mat(A.JAUNE, 0.3, 0.2, emission=2.0, matiere="lampe")])
         forme = [(-1.6, 2.0), (-0.1, 0.0), (-1.6, -2.0), (-0.6, -2.0), (0.9, 0.0), (-0.6, 2.0)]
         s = debut + 10
         while s < fin - 8:
@@ -640,7 +800,9 @@ class Niveau:
         bande(collision, [anneau(c, s, R_IN, 16) for s in sc], lambda i, j: collision.materiaux[0])
         suites, suite = [], []
         for s in sc:
-            if self.cuvette_proche(axe(c, s)):
+            a = axe(c, s)
+            # près de la cuvette, partout où le tuyau peut la percer (le siphon passe sous son fond, plus bas que le sol)
+            if math.hypot(a.x, a.y) < self.cuvette.r_eau(math.atan2(a.y, a.x)) * 1.32 and a.z + R_OUT > SOL - 1:
                 suite.append(s)
             elif suite:
                 suites.append(suite)
@@ -651,18 +813,17 @@ class Niveau:
                 bande(collision, [anneau(c, s, R_OUT, 16, sens=-1) for s in suite], lambda i, j: collision.materiaux[0])
         return abscisses
 
-    def cuvette_proche(self, p):
-        r = math.hypot(p.x, p.y)
-        return r < self.cuvette.r_eau(math.atan2(p.y, p.x)) * 1.32 and p.z > SOL
-
     # --- la cuvette -------------------------------------------------------------------------
     def les_toilettes(self, collision):
         cu, c = self.cuvette, self.c
         n = 72 if EXPORT else 120
         angles = [2 * math.pi * j / n for j in range(n + 1)]
         rangs = [[cu.point(a, rho, z) for a in angles] for rho, z in PROFIL]
-        blanc, ombre = D.mat("E4E9F0", 0.25, 0.8), D.mat("CBD3E2", 0.3, 0.7)
-        bleu = D.mat("9ED9F5", 0.25, 0.8)
+        blanc, ombre = D.mat("E4E9F0", 0.25, 0.8, matiere="porcelaine"), D.mat("CBD3E2", 0.3, 0.7, matiere="porcelaine")
+        bleu = D.mat("9ED9F5", 0.25, 0.8, matiere="porcelaine")
+        r_moyen = sum(cu.eau) / len(cu.eau)
+        arc = longueurs([(rho * r_moyen, z) for rho, z in PROFIL])
+        tour = tour_uv(r_moyen, 24.0)
 
         def couleur(i, j):
             rho = PROFIL[i][0]
@@ -675,18 +836,20 @@ class Niveau:
         def garder(quad):
             m = centre_face(quad)
             r = math.hypot(m.x, m.y)
-            if r < cu.r_ile(math.atan2(m.y, m.x)) - 4:   # caché sous l'île
-                return False
-            return self.hors_tuyaux(quad)
+            return r >= cu.r_ile(math.atan2(m.y, m.x)) - 4   # caché sous l'île
 
         lot = D.Lot("Cuvette", [])
-        bande(lot, rangs, couleur, garder=garder)
+        bande(lot, rangs, couleur, garder=garder, uv=lambda i, j: (tour * j / n, arc[i]), poser=self.percer)
         lot.fin(lisse=True)
         # collision : intérieur et lèvre (pas le pied)
         nc = 48
         ac = [2 * math.pi * j / nc for j in range(nc + 1)]
         profil_col = INTERIEUR[::2] + [INTERIEUR[-1]] + LEVRE
-        bande(collision, [[cu.point(a, rho, z) for a in ac] for rho, z in profil_col], lambda i, j: collision.materiaux[0], garder=garder)
+        bande(collision, [[cu.point(a, rho, z) for a in ac] for rho, z in profil_col], lambda i, j: collision.materiaux[0],
+              garder=garder, poser=self.percer)
+        # mur invisible au-dessus du bord : on ne sort pas de la cuvette par un saut (faces vers l'intérieur, comme la paroi)
+        bande(collision, [[cu.point(a, 1.17, z) for a in ac] for z in (40.0, 52.0, 64.0, 76.0)],
+              lambda i, j: collision.materiaux[0], poser=self.percer)
         # l'île au milieu (mousse de savon) : empêche de couper par le centre
         ile = D.Lot("Ile de mousse", [])
         etages = [(0.0, 31.0), (0.35, 30.4), (0.65, 28.6), (0.85, 26.4), (0.97, 24.6), (1.06, 22.0)]
@@ -698,15 +861,20 @@ class Niveau:
                 x, y = math.cos(a) * r, math.sin(a) * r
                 rang.append(Vector((x, y, min(z, cu.z_porcelaine(x, y) - 0.5) if f > 1.0 else z)))
             rangs_ile.append(rang)
-        mousse = [D.mat("FFFFFF", 0.6, 0.2), D.mat("E3F6FF", 0.6, 0.2)]
-        bande(ile, rangs_ile, lambda i, j: mousse[(j // 6) % 2])
+        mousse = [D.mat("FFFFFF", 0.6, 0.2, matiere="mousse"), D.mat("E3F6FF", 0.6, 0.2, matiere="mousse")]
+        # percée au ras des tuyaux : le bord de l'île entrait dans le haut de l'entrée du siphon (une plaque de mousse dans
+        # le tuyau, et sa collision avec)
+        bande(ile, rangs_ile, lambda i, j: mousse[(j // 6) % 2], poser=self.percer)
         h = self.hasard
-        for _ in range(70):   # bulles de mousse
+        for _ in range(70):   # bulles de mousse (pas dans un tuyau)
             a = h.uniform(0, 2 * math.pi)
             f = h.uniform(0.2, 1.0)
             r = cu.r_ile(a) * f
             z = interpoler([(ff, zz) for ff, zz in etages], f)
-            ile.sphere(h.choice(mousse), (math.cos(a) * r, math.sin(a) * r, z), h.uniform(1.5, 3.5), segments=14, anneaux=7)
+            m_bulle, centre_bulle, rayon_bulle = h.choice(mousse), Vector((math.cos(a) * r, math.sin(a) * r, z)), h.uniform(1.5, 3.5)
+            if any(tr.distance(centre_bulle, R_OUT + 4) < R_OUT + rayon_bulle for tr in self.trous):
+                continue
+            ile.sphere(m_bulle, centre_bulle, rayon_bulle, segments=14, anneaux=7)
         # savon rose géant et canards de bain sur l'île
         ile.boite(D.mat("FF9AC8", 0.25, 0.8), (0, 0, 33.5), (16, 9, 5))
         ile.sphere(D.mat("FF9AC8", 0.25, 0.8), (0, 0, 33.5), 1.0, echelle=(8.5, 4.6, 2.6), segments=24, anneaux=10)
@@ -714,17 +882,22 @@ class Niveau:
             r = cu.r_ile(a) * 0.55
             D.canard_geant(ile, Vector((math.cos(a) * r, math.sin(a) * r, 29.4)), 2.2 + 0.4 * k, cap=a + 1.6, inclinaison=0.1)
         ile.fin(lisse=True)
-        bande(collision, [[Vector((p.x, p.y, p.z)) for p in rang[::max(1, n // 48)]] for rang in rangs_ile], lambda i, j: collision.materiaux[0])
+        bande(collision, [[Vector((p.x, p.y, p.z)) for p in rang[::max(1, n // 48)]] for rang in rangs_ile], lambda i, j: collision.materiaux[0],
+              poser=self.percer)
         # eau de la cuvette (disque à la ligne d'eau), et son tourbillon d'écume
         eau = D.Lot("Eau cuvette", [mat_eau("Eau cuvette", "2FB4F0", 0.72, "BFF4FF")])
         rangs_eau = [[cu.point(a, rho, EAU_CUVETTE) for a in angles] for rho in (0.3, 0.6, 0.8, 0.9, 0.97, 1.0)]
-        eau.grille(eau.materiaux[0], rangs_eau, ferme=False)
+        # percée au ras des tuyaux comme la porcelaine : le haut de l'entrée du siphon et le bas du bec de cuivre passent la
+        # ligne d'eau, et la surface plate de la cuvette se voyait en travers de l'intérieur des tuyaux (pleins d'eau)
+        for r0, r1 in zip(rangs_eau, rangs_eau[1:]):
+            for j in range(len(r0) - 1):
+                self.percer(eau, eau.materiaux[0], [r0[j], r1[j], r1[j + 1], r0[j + 1]])
         o = eau.fin()
         o.visible_shadow = False
         self.objets_eau.append(o)
         r_in = max(cu.ile) + 2.5
         r_out = min(cu.eau) - 2.5
-        tour = D.Lot("Tourbillon", [D.mat("FFFFFF", 0.3, 0.3, emission=0.6)])
+        tour = D.Lot("Tourbillon", [D.mat("FFFFFF", 0.3, 0.3, emission=0.6, matiere="mousse")])
         for bras in range(4):
             rang_g, rang_d = [], []
             for k in range(41):
@@ -764,7 +937,7 @@ class Niveau:
         lot.sphere(D.mat(A.VIOLET_FONCE, 0.3, 0.6), centre + Vector((1.0, 0, 0)), 1.0, echelle=(1.8, largeur * 0.5, hauteur * 0.4),
                    rotation=rotation, segments=40, anneaux=20)
         for cote in (-1, 1):  # charnières
-            lot.cone(D.mat("D8E2F0", 0.2, 0.9), base + Vector((0, cote * largeur * 0.22 - 4, 0)), base + Vector((0, cote * largeur * 0.22 + 4, 0)),
+            lot.cone(D.mat("D8E2F0", 0.2, 0.9, matiere="metal"), base + Vector((0, cote * largeur * 0.22 - 4, 0)), base + Vector((0, cote * largeur * 0.22 + 4, 0)),
                      2.2, 2.2, segments=16)
         lot.fin()["perso"] = "toit"
         devant = Vector((math.cos(penche), 0, math.sin(penche)))
@@ -784,7 +957,7 @@ class Niveau:
         dedans = cu.point(a, 1.09, 32.0)
         lot.cone(D.mat("F2F2F2", 0.3, 0.6), bord + Vector((0, 0, 1.5)), dedans + Vector((0, 0, 3)), 0.5, 0.5, segments=8)
         lot.boite(D.mat("FFFFFF", 0.3, 0.6), dedans, (5.0, 5.0, 6.0))
-        lot.boite(D.mat("1FA8F0", 0.2, 0.6, emission=1.5), dedans, (4.0, 4.0, 5.0))
+        lot.boite(D.mat("1FA8F0", 0.2, 0.6, emission=1.5, matiere="lampe"), dedans, (4.0, 4.0, 5.0))
         lot.fin(lisse=False)
 
     # --- salle de bain ------------------------------------------------------------------------
@@ -792,7 +965,8 @@ class Niveau:
         x0, x1, y0, y1 = MURS
         cu = self.cuvette
         pas = 4.0
-        carreaux = [D.mat("F4F6FF", 0.35, 0.5), D.mat("B9E4F5", 0.35, 0.5)]
+        carreaux = [D.mat("E4E8F2", 0.35, 0.5, matiere="carrelage"), D.mat("A6D5EA", 0.35, 0.5, matiere="carrelage")]
+        uv_carreau = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]   # un carreau de la texture par face
 
         def sous_toilettes(p):
             r = math.hypot(p.x, p.y)
@@ -805,68 +979,128 @@ class Niveau:
                 quad = [Vector((x0 + i * pas, y0 + j * pas, SOL)), Vector((x0 + (i + 1) * pas, y0 + j * pas, SOL)),
                         Vector((x0 + (i + 1) * pas, y0 + (j + 1) * pas, SOL)), Vector((x0 + i * pas, y0 + (j + 1) * pas, SOL))]
                 m = centre_face(quad)
-                if sous_toilettes(m) or not self.hors_tuyaux(quad):
+                if sous_toilettes(m):
                     continue
-                sol.face(carreaux[(int(i * pas // 12) + int(j * pas // 12)) % 2], quad)
+                self.percer(sol, carreaux[(int(i * pas // 12) + int(j * pas // 12)) % 2], quad, uv_carreau)
         sol.fin(lisse=False)["perso"] = "toit"
-        # murs carrelés (frise violette), plafond
+        # murs carrelés (frise violette) jusqu'au plafond, percés de la fenêtre au nord
         murs = D.Lot("Murs", [])
-        menthe, blanc, frise = D.mat("A8EBD9", 0.3, 0.6), D.mat("F4FFFB", 0.3, 0.6), D.mat(A.VIOLET, 0.3, 0.6)
+        menthe = D.mat("94DCC6", 0.3, 0.6, matiere="carrelage")
+        blanc = D.mat("E2EDEA", 0.3, 0.6, matiere="carrelage")
+        frise = D.mat(A.VIOLET, 0.3, 0.6, matiere="carrelage")
         coins = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
         t = 12.0
-        for (ax, ay), (bx, by) in zip(coins, coins[1:]):
-            longueur = math.hypot(bx - ax, by - ay)
-            nl, nh = int(longueur / t), int((PLAFOND - SOL) / t)
+        nh = int((PLAFOND - SOL) / t)
+        tz = (PLAFOND - SOL) / nh
+        fenetre_i, fenetre_j = (7, 15), (8, 15)   # carreaux retirés du mur nord (3e côté, de (x1, y1) vers (x0, y1))
+        for k, ((ax, ay), (bx, by)) in enumerate(zip(coins, coins[1:])):
+            nl = int(math.hypot(bx - ax, by - ay) / t)
+            if k == 2:
+                fx0, fx1 = ax + (bx - ax) * fenetre_i[1] / nl, ax + (bx - ax) * fenetre_i[0] / nl
             for i in range(nl):
                 for j in range(nh):
-                    p = [Vector((ax + (bx - ax) * i / nl, ay + (by - ay) * i / nl, SOL + j * t)),
-                         Vector((ax + (bx - ax) * (i + 1) / nl, ay + (by - ay) * (i + 1) / nl, SOL + j * t)),
-                         Vector((ax + (bx - ax) * (i + 1) / nl, ay + (by - ay) * (i + 1) / nl, SOL + (j + 1) * t)),
-                         Vector((ax + (bx - ax) * i / nl, ay + (by - ay) * i / nl, SOL + (j + 1) * t))]
-                    z = SOL + (j + 0.5) * t
+                    if k == 2 and fenetre_i[0] <= i < fenetre_i[1] and fenetre_j[0] <= j < fenetre_j[1]:
+                        continue
+                    p = [Vector((ax + (bx - ax) * i / nl, ay + (by - ay) * i / nl, SOL + j * tz)),
+                         Vector((ax + (bx - ax) * (i + 1) / nl, ay + (by - ay) * (i + 1) / nl, SOL + j * tz)),
+                         Vector((ax + (bx - ax) * (i + 1) / nl, ay + (by - ay) * (i + 1) / nl, SOL + (j + 1) * tz)),
+                         Vector((ax + (bx - ax) * i / nl, ay + (by - ay) * i / nl, SOL + (j + 1) * tz))]
+                    z = SOL + (j + 0.5) * tz
                     m = frise if 60 < z < 72 else (menthe if (i + j) % 2 else blanc) if z < 60 else blanc
-                    face_vers(murs, m, p, Vector(((x0 + x1) / 2, (y0 + y1) / 2, z)) - centre_face(p))
+                    face_vers(murs, m, p, Vector(((x0 + x1) / 2, (y0 + y1) / 2, z)) - centre_face(p), uv=uv_carreau)
+        fz0, fz1 = SOL + fenetre_j[0] * tz, SOL + fenetre_j[1] * tz
+        peinture = D.mat("E6E3F0", 0.5, 0.2, matiere="defaut")
         plafond = [Vector((x0, y0, PLAFOND)), Vector((x1, y0, PLAFOND)), Vector((x1, y1, PLAFOND)), Vector((x0, y1, PLAFOND))]
-        face_vers(murs, D.mat("F6F4FF", 0.5, 0.2), plafond, (0, 0, -1))
+        face_vers(murs, peinture, plafond, (0, 0, -1))
+        # épaisseur du mur autour de la fenêtre (embrasure)
+        e = 8.0
+        for quad, vers in (([(fx0, y1, fz0), (fx1, y1, fz0), (fx1, y1 + e, fz0), (fx0, y1 + e, fz0)], (0, 0, 1)),
+                           ([(fx0, y1, fz1), (fx1, y1, fz1), (fx1, y1 + e, fz1), (fx0, y1 + e, fz1)], (0, 0, -1)),
+                           ([(fx0, y1, fz0), (fx0, y1 + e, fz0), (fx0, y1 + e, fz1), (fx0, y1, fz1)], (1, 0, 0)),
+                           ([(fx1, y1, fz0), (fx1, y1 + e, fz0), (fx1, y1 + e, fz1), (fx1, y1, fz1)], (-1, 0, 0))):
+            face_vers(murs, peinture, quad, vers)
         o = murs.fin(lisse=False)
         o["perso"] = "toit"
         o.visible_shadow = False
         self.murs = o
-        # fenêtre (mur nord), lampe au plafond
+        self.fenetre = (fx0, fx1, fz0, fz1, y1)
+        # le dehors : un grand ciel lumineux derrière la fenêtre (il éclaire la pièce, sans faire d'ombre au soleil)
+        dehors = D.Lot("Ciel fenetre", [])
+        ciel = D.mat("BFE9FF", 0.2, 0.2, emission=1.5, matiere="lampe")
+        face_vers(dehors, ciel, [Vector((fx0 - 260, y1 + 70, SOL - 40)), Vector((fx1 + 260, y1 + 70, SOL - 40)),
+                                 Vector((fx1 + 260, y1 + 70, PLAFOND + 320)), Vector((fx0 - 260, y1 + 70, PLAFOND + 320))], (0, -1, 0))
+        dehors.fin(lisse=False)["perso"] = "ciel"
+        # fenêtre : cadre, croisillons et rebord ; lampe au plafond
         deco = D.Lot("Salle de bain", [])
-        ciel, cadre_m = D.mat("BFE9FF", 0.2, 0.2, emission=2.5), D.mat("FFFFFF", 0.3, 0.6)
-        fx0, fx1, fz0, fz1 = -10.0, 90.0, 120.0, 205.0
-        face_vers(deco, ciel, [Vector((fx0, y1 - 0.5, fz0)), Vector((fx1, y1 - 0.5, fz0)), Vector((fx1, y1 - 0.5, fz1)),
-                               Vector((fx0, y1 - 0.5, fz1))], (0, -1, 0))
-        for x in (fx0, (fx0 + fx1) / 2, fx1):
-            deco.boite(cadre_m, ((x), y1 - 1.5, (fz0 + fz1) / 2), (3.0, 3.0, fz1 - fz0 + 3))
-        for z in (fz0, (fz0 + fz1) / 2, fz1):
-            deco.boite(cadre_m, ((fx0 + fx1) / 2, y1 - 1.5, z), (fx1 - fx0 + 3, 3.0, 3.0))
-        deco.cone(D.mat("D8E2F0", 0.3, 0.8), (25, 0, PLAFOND), (25, 0, PLAFOND - 14), 0.4, 0.4, segments=8)
-        deco.sphere(D.mat("FFF2C9", 0.2, 0.3, emission=6.0), (25, 0, PLAFOND - 22), 9, segments=24, anneaux=12)
-        deco.sphere(D.mat(A.VIOLET, 0.3, 0.6), (25, 0, PLAFOND - 16), 1.0, echelle=(12, 12, 5), segments=24, anneaux=8)
+        cadre_m = D.mat("FFFFFF", 0.3, 0.6, matiere="plastique")
+        yc = y1 + e * 0.55
+        for x in (fx0 + 1.5, (fx0 + fx1) / 2, fx1 - 1.5):
+            deco.boite(cadre_m, (x, yc, (fz0 + fz1) / 2), (3.0, 2.5, fz1 - fz0))
+        for z in (fz0 + 1.5, (fz0 + fz1) / 2, fz1 - 1.5):
+            deco.boite(cadre_m, ((fx0 + fx1) / 2, yc, z), (fx1 - fx0, 2.5, 3.0))
+        deco.boite(cadre_m, ((fx0 + fx1) / 2, y1 - 2.5, fz0 - 1.0), (fx1 - fx0 + 10, 7.0, 2.0))   # rebord
+        deco.cone(D.mat("D8E2F0", 0.3, 0.8, matiere="metal"), (25, 0, PLAFOND), (25, 0, PLAFOND - 14), 0.4, 0.4, segments=8)
+        deco.sphere(D.mat("FFF2C9", 0.2, 0.3, emission=6.0, matiere="lampe"), (25, 0, PLAFOND - 22), 9, segments=24, anneaux=12)
+        deco.sphere(D.mat(A.VIOLET, 0.3, 0.6, matiere="plastique"), (25, 0, PLAFOND - 16), 1.0, echelle=(12, 12, 5), segments=24, anneaux=8)
         # rouleau de papier toilette sur le mur sud
         rx, rz = 70.0, 78.0
-        chrome = D.mat("D8E2F0", 0.15, 0.9)
+        chrome = D.mat("D8E2F0", 0.15, 0.9, matiere="metal")
+        papier = D.mat("FFFFFF", 0.7, 0.0, matiere="papier")
         deco.cone(chrome, (rx - 16, y0 + 0.5, rz), (rx - 16, y0 + 16, rz), 0.9, 0.9, segments=10)
         deco.cone(chrome, (rx - 16, y0 + 16, rz), (rx + 16, y0 + 16, rz), 0.9, 0.9, segments=10)
-        deco.cone(D.mat("FFFFFF", 0.7, 0.0), (rx - 13, y0 + 16, rz), (rx + 13, y0 + 16, rz), 12.0, 12.0, segments=32)
-        deco.cone(D.mat("C68A4E", 0.8, 0.0), (rx - 13.2, y0 + 16, rz), (rx + 13.2, y0 + 16, rz), 3.5, 3.5, segments=16)
-        deco.boite(D.mat("FFFFFF", 0.7, 0.0), (rx, y0 + 4.2, rz - 26), (25.5, 0.5, 52))
+        deco.cone(papier, (rx - 13, y0 + 16, rz), (rx + 13, y0 + 16, rz), 12.0, 12.0, segments=32)
+        deco.cone(D.mat("C68A4E", 0.8, 0.0, matiere="papier"), (rx - 13.2, y0 + 16, rz), (rx + 13.2, y0 + 16, rz), 3.5, 3.5, segments=16)
+        deco.boite(papier, (rx, y0 + 4.2, rz - 26), (25.5, 0.5, 52))
         # ventouse dans un coin, balayette à côté des toilettes, tapis devant
-        deco.sphere(D.mat("FF4B4B", 0.3, 0.6), (140, 135, SOL), 1.0, echelle=(13, 13, 9), segments=24, anneaux=12)
-        deco.cone(D.mat("C68A4E", 0.6, 0.1), (140, 135, SOL + 8), (158, 155, SOL + 95), 2.0, 2.0, segments=12)
-        deco.cone(D.mat("FFFFFF", 0.3, 0.6), (-40, -112, SOL), (-40, -112, SOL + 34), 11, 12.5, segments=24)
-        deco.cone(D.mat(A.VIOLET, 0.3, 0.6), (-40, -112, SOL + 30), (-44, -114, SOL + 90), 1.6, 1.6, segments=10)
-        deco.sphere(D.mat(A.VIOLET_FONCE, 0.3, 0.6), (-44, -114, SOL + 92), 3.2, segments=12, anneaux=6)
-        deco.sphere(D.mat("FF9AC8", 0.9, 0.0), (112, 0, SOL), 1.0, echelle=(30, 52, 1.8), segments=32, anneaux=8)
+        deco.sphere(D.mat("FF4B4B", 0.3, 0.6, matiere="plastique"), (140, 135, SOL), 1.0, echelle=(13, 13, 9), segments=24, anneaux=12)
+        deco.cone(D.mat("C68A4E", 0.6, 0.1, matiere="bois"), (140, 135, SOL + 8), (158, 155, SOL + 95), 2.0, 2.0, segments=12)
+        deco.cone(D.mat("FFFFFF", 0.3, 0.6, matiere="plastique"), (-40, -112, SOL), (-40, -112, SOL + 34), 11, 12.5, segments=24)
+        deco.cone(D.mat(A.VIOLET, 0.3, 0.6, matiere="plastique"), (-40, -112, SOL + 30), (-44, -114, SOL + 90), 1.6, 1.6, segments=10)
+        deco.sphere(D.mat(A.VIOLET_FONCE, 0.3, 0.6, matiere="plastique"), (-44, -114, SOL + 92), 3.2, segments=12, anneaux=6)
+        deco.sphere(D.mat("FF9AC8", 0.9, 0.0, matiere="tissu"), (112, 0, SOL), 1.0, echelle=(30, 52, 1.8), segments=32, anneaux=8)
         # réservoir de la chasse d'eau contre le mur ouest, avec son bouton
-        deco.boite(D.mat("F7F5F0", 0.25, 0.8), (x0 + 15, 0, 98), (30, 86, 76))
-        deco.boite(D.mat("F7F5F0", 0.25, 0.8), (x0 + 16, 0, 137.5), (33, 90, 3))
+        reservoir = D.mat("F7F5F0", 0.25, 0.8, matiere="porcelaine")
+        deco.boite(reservoir, (x0 + 15, 0, 98), (30, 86, 76))
+        deco.boite(reservoir, (x0 + 16, 0, 137.5), (33, 90, 3))
         deco.cone(chrome, (x0 + 16, 0, 139), (x0 + 16, 0, 141.5), 9, 9, segments=24)
-        deco.cone(D.mat(A.CYAN, 0.2, 0.6, emission=0.8), (x0 + 16, 0, 141.5), (x0 + 16, 0, 143), 7, 7, segments=24)
+        deco.cone(D.mat(A.CYAN, 0.2, 0.6, emission=0.8, matiere="lampe"), (x0 + 16, 0, 141.5), (x0 + 16, 0, 143), 7, 7, segments=24)
         deco.fin()["perso"] = "toit"
         self.lampe_plafond = Vector((25, 0, PLAFOND - 22))
+        self.rayons = self.rayons_soleil()
+
+    def rayons_soleil(self):
+        """Rayons de soleil visibles dans l'air de la salle de bain : un prisme par carreau de la fenêtre, étiré le long
+        du soleil jusqu'à la hauteur de l'eau de la cuvette. Dessinés en additif par Plouf/Rayons (bords et bout fondus) :
+        u = 0 à la fenêtre, 1 au bout ; v = 0..1 en travers de chaque face. Pas de lightmap, pas d'ombre."""
+        fx0, fx1, fz0, fz1, y1 = self.fenetre
+        xm, zm = (fx0 + fx1) / 2, (fz0 + fz1) / 2
+        carreaux = [(a, b, c, d) for a, b in ((fx0 + 3.0, xm - 1.5), (xm + 1.5, fx1 - 3.0))
+                    for c, d in ((fz0 + 3.0, zm - 1.5), (zm + 1.5, fz1 - 3.0))]
+        z_fin = EAU_CUVETTE + 2.0
+        sommets, faces, uvs = [], [], []
+
+        def bout(p):
+            return p + SOLEIL * ((p.z - z_fin) / -SOLEIL.z)
+
+        for xa, xb, za, zb in carreaux:
+            coins = [Vector((xa, y1, za)), Vector((xb, y1, za)), Vector((xb, y1, zb)), Vector((xa, y1, zb))]
+            for k in range(4):
+                a, b = coins[k], coins[(k + 1) % 4]
+                i = len(sommets)
+                sommets += [a, b, bout(b), bout(a)]
+                faces.append((i, i + 1, i + 2, i + 3))
+                uvs += [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]
+        me = bpy.data.meshes.new("Rayons soleil")
+        me.from_pydata([tuple(v) for v in sommets], [], faces)
+        couche = me.uv_layers.new(name="UV")
+        for poly in me.polygons:
+            for li in poly.loop_indices:
+                couche.data[li].uv = uvs[me.loops[li].vertex_index]
+        me.update()
+        o = bpy.data.objects.new("Rayons soleil", me)
+        bpy.context.scene.collection.objects.link(o)
+        o["perso"] = "lumiere"
+        return o
 
     # --- éléments de jeu ------------------------------------------------------------------------
     def bouees(self):
@@ -931,26 +1165,55 @@ class Niveau:
         lot.fin()
         return centre, plat, R
 
+    def bouche(self, s, vers, eau, vitesse, nom, couleur):
+        """Bouche d'un tuyau plein qui touche une eau plate : centre, direction de l'eau, « haut » du cercle, niveau de l'eau."""
+        t, _nh, b = cadre(self.c, s)
+        return {"nom": nom, "s": s, "vers": vers, "centre": axe(self.c, s), "direction": t * vers, "haut": b, "rayon": R_IN,
+                "eau": eau, "vitesse": vitesse, "couleur": couleur}
+
+    def haut_du_jet(self, jet, x):
+        """Hauteur du dessus de la gerbe à x m (à l'horizontale) de la bouche : chaque goutte part à la vitesse de l'eau
+        dans l'axe du tuyau et tombe (même calcul que la gerbe d'Unity, ConstructeurEclairage.Gerbes)."""
+        d = jet["direction"]
+        tau = x / max(math.hypot(d.x, d.y) * jet["vitesse"], 1e-3)
+        return (jet["centre"].z + jet["haut"].z * jet["rayon"] * (1 + ETALEMENT * tau) + d.z * jet["vitesse"] * tau
+                - 0.5 * GRAVITE * tau * tau)
+
     def cascade(self):
-        """Gerbe d'eau qui sort de la bouche du tuyau de cuivre."""
+        """Les tuyaux pleins qui débouchent à l'air crachent toute leur eau, comme une buse d'égout : la bouche du tuyau de
+        cuivre dans la cuvette, la descente dans le canal, et l'entrée du tuyau de cuivre (après la ligne d'arrivée : on
+        plonge dans la gerbe pour entrer). Gerbe, bouillon, embruns et brume sont faits dans Unity à partir de « jets ».
+        Dans les aperçus Blender, des boules d'écume figées montrent celle de la cuvette."""
+        self.jets = [self.bouche(self.s_bec, 1, EAU_CUVETTE, 11.0, "Cuvette", "5BBFD6"),
+                     self.bouche(self.s_c0, 1, EAU_EGOUT, 9.0, "Canal", "3F7F66"),
+                     self.bouche(self.s_c1, -1, EAU_EGOUT, 9.0, "Cuivre", "3F7F66")]
+        for j in self.jets:
+            x = 0.0
+            while self.haut_du_jet(j, x) > j["eau"] and x < 80:
+                x += 0.25
+            info(f"gerbe {j['nom']} : bouche a s = {j['s']:.0f}, retombe a {x:.1f} m")
+        if EXPORT:
+            return
         c, h = self.c, self.hasard
         lot = D.Lot("Cascade", [])
         m, m2 = D.mat("FFFFFF", 0.15, 0.6, emission=0.4), D.mat(A.CYAN_CLAIR, 0.1, 0.8, emission=0.3)
         o = axe(c, self.s_bec)
         t = c.tangente(self.s_bec)
         plat = Vector((t.x, t.y, 0)).normalized()
+        bouche = o - Vector((0, 0, R_IN * 0.6))
+        q = o + plat * 15
         for _ in range(60):
             d = h.uniform(0, 14)
             chute = (d / 14) ** 2 * (o.z - R_IN * 0.6 - EAU_CUVETTE)
-            p = o - Vector((0, 0, R_IN * 0.6)) + plat * d + c.normale(self.s_bec) * h.uniform(-5, 5) - Vector((0, 0, chute))
+            p = bouche + plat * d + c.normale(self.s_bec) * h.uniform(-5, 5) - Vector((0, 0, chute))
             lot.sphere(h.choice((m, m2)), p, h.uniform(0.6, 1.4), segments=10, anneaux=5)
-        q = o + plat * 15
-        D.eclaboussure(lot, (q.x, q.y, EAU_CUVETTE + 0.05), 3.0, h)
+        D.eclaboussure(lot, (q.x, q.y, EAU_CUVETTE + 0.05), 3.0, h, gouttes=not EXPORT)
         lot.fin()
 
     # --- tout ----------------------------------------------------------------------------------
     def construire(self):
         self.objets_eau = []
+        D.MATIERE_DEFAUT = "plastique"   # canards, bouées, panneaux... : jouets en plastique
         collision = D.Lot("Collision", [D.mat("FF00FF", 0.5, 0.0)])
         self.canal(collision)
         info("canal")
@@ -984,28 +1247,76 @@ class Niveau:
 # ---------------------------------------------------------------------------
 # Export vers Unity
 # ---------------------------------------------------------------------------
-COULEURS_EAU = {"Eau egout": ("2E7D62", 0.88), "Eau cuvette": ("239FE6", 0.9)}  # cuvette : assez opaque, sinon la porcelaine blanche la délave
+COULEURS_EAU = {"Eau egout": ("2A6F5E", 0.86)}   # la cuvette : couleur selon la profondeur (teinte_cuvette)
+
+
+def sondes_reflets(niv):
+    """Sondes de reflets du jeu (Unity) : boîtes (min, max) en repère Blender, et si le reflet suit la boîte (pièce, canal)."""
+    c, L = niv.c, niv.c.longueur
+    x0, x1, y0, y1 = MURS
+    sondes = [{"centre": (25.0, 0.0, 48.0), "min": (x0, y0, SOL), "max": (x1, y1, PLAFOND), "boite": True, "importance": 1}]
+
+    def boite(points, marge=1.0):
+        lo = [min(p[k] for p in points) - marge for k in range(3)]
+        hi = [max(p[k] for p in points) + marge for k in range(3)]
+        return lo, hi
+
+    profil = niv.profil_canal()
+    debut, fin = niv.s_c0, niv.s_c1 + L
+    n = max(1, round((fin - debut) / 60))
+    for k in range(n):
+        a, b = debut + (fin - debut) * k / n, debut + (fin - debut) * (k + 1) / n
+        pts = [q for s in (a, (a + b) / 2, b) for q in niv.coupe(s, profil)]
+        lo, hi = boite(pts)
+        centre = niv.coupe((a + b) / 2, [(0.0, 3.0)])[0]
+        sondes.append({"centre": tuple(centre), "min": lo, "max": hi, "boite": True, "importance": 2})
+    for d, f, _nom in niv.tuyaux:
+        n = max(1, round((f - d) / 45))
+        for k in range(n):
+            a, b = d + (f - d) * k / n, d + (f - d) * (k + 1) / n
+            pts = [q for i in range(7) for q in anneau(c, a + (b - a) * i / 6, R_OUT, 12)]
+            lo, hi = boite(pts)
+            sondes.append({"centre": tuple(axe(c, (a + b) / 2)), "min": lo, "max": hi, "boite": False, "importance": 3})
+    return sondes
 
 
 def exporter(niv, dossier):
     import export_unity as X
     c = niv.c
+    X.PROFONDEUR = niv.profondeur
     scene = bpy.context.scene
     eaux = []
+    cu = niv.cuvette
+    clair, profond = A.couleur("63E6F2"), A.couleur("1C86DA")
+
+    def teinte_cuvette(i, co):
+        """Eau du bloc WC : claire et transparente sur les bords (peu profonds), bleu franc au milieu."""
+        prof = max(0.0, EAU_CUVETTE - cu.z_porcelaine(co.x, co.y))
+        f = min(1.0, prof / 9.0)
+        c = [clair[k] * (1 - f) + profond[k] * f for k in range(3)]
+        return tuple(c) + (0.3 + 0.55 * (1 - math.exp(-prof * 0.16)),)
+
     for obj in niv.objets_eau:
-        hexa, alpha = COULEURS_EAU[obj.name]
-        couleur = A.couleur(hexa)[:3] + (alpha,)
-        NL.colorer_sommets(obj, lambda i, co, couleur=couleur: couleur)
+        if obj.name == "Eau cuvette":
+            NL.colorer_sommets(obj, teinte_cuvette)
+        else:
+            hexa, alpha = COULEURS_EAU[obj.name]
+            couleur = A.couleur(hexa)[:3] + (alpha,)
+            NL.colorer_sommets(obj, lambda i, co, couleur=couleur: couleur)
         X.un_seul_materiau(obj)
         eaux.append(obj)
     collision = niv.collision
     X.un_seul_materiau(collision)
     exclus = {"Perles"}
     autres = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and o not in eaux and o is not collision
-              and o.name not in exclus and o.get("perso") not in ("rayon", "brume")]
+              and o.name not in exclus and o.get("perso") not in ("rayon", "brume", "lumiere")]
     prets = X.preparer(autres)
     tourbillon = [o for o in prets if o.get("perso") == "tourbillon"]
-    objets = X.decouper([o for o in prets if o not in tourbillon] + eaux + [collision], taille=80.0) + tourbillon
+    # l'eau aussi en carreaux : seuls ceux devant la caméra sont dessinés
+    objets = X.decouper([o for o in prets if o not in tourbillon] + [collision], taille=80.0) + X.decouper(eaux, taille=80.0, minimum=0) + tourbillon
+    X.uv_lightmap(objets)   # seulement ceux qui ont un calque « Lightmap » (pas l'eau ni les collisions)
+    X.un_seul_materiau(niv.rayons)
+    objets.append(niv.rayons)   # rayons de soleil : tels quels
     print(f"DECOUPE -> {len(objets)} objets", flush=True)
     X.exporter_fbx(objets, os.path.join(dossier, "Modeles", "Niveaux", FICHIER + ".fbx"))
 
@@ -1014,6 +1325,10 @@ def exporter(niv, dossier):
 
     centre, direction, rayon = niv.cerceau_jeu
     so, L = niv.so, c.longueur
+
+    def bouche(j):
+        return {"nom": j["nom"], "bouche": v(j["centre"]), "direction": v(j["direction"]), "haut": v(j["haut"]),
+                "rayon": j["rayon"], "eau": j["eau"], "vitesse": j["vitesse"], "couleur": j["couleur"]}
     donnees = {
         "nom": NOM,
         "repere": "Blender (x, y, z), z vers le haut ; eau des egouts z = 0, eau de la cuvette z = 24",
@@ -1029,12 +1344,18 @@ def exporter(niv, dossier):
         "fleches": [],
         "perles": [x for s, u, h in niv.lignes_perles for k in range(5) for x in v(c.position(s + k * 2.6, u, h))],
         # par point du tracé : hauteur de l'eau et milieu (0 égouts, 1 tuyau, 2 cuvette)
+        # (à la sortie des tuyaux qui crachent, l'eau descend avec le dessus de la gerbe : on sort porté par l'eau)
+        # hauteur de l'eau le long du tracé, sans les gerbes : Unity (Piste.Surface(s, p)) monte l'eau dans le jet et ne
+        # remplit les tuyaux que dedans, selon la position (sinon on nageait dans le vide à côté du jet ou par-dessus un tuyau)
         "surfaces": [round(niv.surface(i * c.pas), 2) for i in range(c.n)],
+        "tuyau": {"decalage": DECAL, "rayon": R_IN,
+                  # bouts des tuyaux qui débouchent dans la cuvette (dedans : sens de l'intérieur du tuyau le long de la piste)
+                  "bouches": [{"s": round(s, 2), "dedans": d} for s, d in getattr(niv, "bouches_cuvette", [])]},
         "milieux": [niv.milieu(i * c.pas) for i in range(c.n)],
         "ambiances": [
-            {"nom": "egouts", "eau": "2A6B57", "densite": 0.05, "air": "3B2F52", "densite_air": 0.012},
-            {"nom": "tuyau", "eau": "2F7F8C", "densite": 0.03, "air": "3B2F52", "densite_air": 0.01},
-            {"nom": "cuvette", "eau": "35BDF2", "densite": 0.025, "air": "DDEFF7", "densite_air": 0.0015},
+            {"nom": "egouts", "eau": "2A6B57", "densite": 0.04, "air": "3B2F52", "densite_air": 0.012},
+            {"nom": "tuyau", "eau": "2F7F8C", "densite": 0.022, "air": "3B2F52", "densite_air": 0.01},
+            {"nom": "cuvette", "eau": "35BDF2", "densite": 0.025, "air": "DDEFF7", "densite_air": 0.0009},
         ],
         # courants (m/s le long de la piste) ; "chasse" : seulement pendant la chasse d'eau
         "courants": [
@@ -1046,6 +1367,22 @@ def exporter(niv, dossier):
         ],
         "chasse": {"periode": 25.0, "duree": 5.0},
         "tourbillon": v((0, 0, EAU_CUVETTE)),
+        # tuyaux pleins qui crachent dans une eau plate (gerbes) : fabriqués dans Unity (ConstructeurEclairage.Gerbes) ;
+        # bouche = centre du cercle, direction = sens de l'eau, haut = haut du cercle
+        "jets": [bouche(j) for j in niv.jets],
+        # éclairage précalculé dans Unity (lightmaps) : soleil par la fenêtre, lampes du canal, plafonnier ; sondes de reflets
+        "eclairage": {
+            "soleil": {"direction": v(SOLEIL), "couleur": "FFD9A6", "intensite": 3.4},
+            "ciel": "9CC9F0",
+            "lampes": [{"position": v(p), "couleur": "D7FF8A", "intensite": 3.5, "portee": 24.0} for p in niv.lampes_canal]
+            + [{"position": v(p), "couleur": couleur, "intensite": force, "portee": 19.0} for p, couleur, force in niv.lampes_tuyaux]
+            + [{"position": v(niv.lampe_plafond), "couleur": "FFE2B0", "intensite": 0.6, "portee": 340.0}],
+            "sondes": [{"centre": v(o["centre"]), "min": v(o["min"]), "max": v(o["max"]), "boite": o["boite"], "importance": o["importance"]}
+                       for o in sondes_reflets(niv)],
+            "fenetre": [round(x, 3) for x in niv.fenetre],
+            # lumière absorbée par mètre d'eau (r, g, b) : canal verdâtre en bas, cuvette bleue au-dessus de « separation » (z)
+            "absorption": {"bas": [0.3, 0.1, 0.2], "haut": [0.26, 0.075, 0.03], "separation": 8.0},
+        },
     }
     chemin = os.path.join(dossier, "Donnees", FICHIER + ".json")
     os.makedirs(os.path.dirname(chemin), exist_ok=True)

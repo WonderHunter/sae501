@@ -42,6 +42,7 @@ namespace Plouf
         [NonSerialized] public float FacteurVitesse = 1f;
         [NonSerialized] public bool Etourdi;        // touché par une capacité : il part en toupie et ne répond plus
         [NonSerialized] public bool Colle;          // collé sur place (bisou du blobfish)
+        public bool Suspendu { get; private set; }  // au bout de l'hameçon (repêchage) : plus de physique, on est porté
         // écrits par Coureur selon l'endroit de la piste : hauteur de l'eau (égouts, cuvette, tuyaux pleins) et courant
         [NonSerialized] public float NiveauEau = NiveauMer;
         [NonSerialized] public Vector3 Courant;
@@ -141,8 +142,41 @@ namespace Plouf
 
         Quaternion Rotation() => Quaternion.Euler(-assiette, lacet, 0f);
 
+        /// <summary>Accroché à l'hameçon (repêchage) : le corps ne bouge plus tout seul et ne touche plus rien ; on le porte.</summary>
+        public void Suspendre(bool oui)
+        {
+            if (oui == Suspendu) return;
+            Suspendu = oui;
+            if (oui)
+            {
+                corps.linearVelocity = Vector3.zero;
+                corps.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;  // (le continu n'existe pas en cinématique)
+                corps.isKinematic = true;
+                corps.detectCollisions = false;
+                corps.interpolation = RigidbodyInterpolation.None;   // porté image par image, en phase avec l'hameçon
+                vitesseAvant = 0f;
+                turboRestant = 0f;
+            }
+            else
+            {
+                corps.isKinematic = false;
+                corps.detectCollisions = true;
+                corps.interpolation = RigidbodyInterpolation.Interpolate;
+                corps.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            }
+        }
+
+        /// <summary>Porté au bout du fil : position et orientation imposées (à chaque image).</summary>
+        public void Porter(Vector3 position, Quaternion rotation)
+        {
+            transform.SetPositionAndRotation(position, rotation);
+            corps.position = position;
+            corps.rotation = rotation;
+        }
+
         void FixedUpdate()
         {
+            if (Suspendu) return;
             float dt = Time.fixedDeltaTime;
             Vector3 position = corps.position;
             bool etaitEnLAir = EnLAir;

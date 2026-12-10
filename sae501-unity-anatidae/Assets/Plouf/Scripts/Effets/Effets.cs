@@ -20,6 +20,8 @@ namespace Plouf
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var rendu = go.GetComponent<ParticleSystemRenderer>();
             if (Materiau != null) rendu.sharedMaterial = Materiau;
+            // éclairées par les sondes de lumière du lieu (niveaux cuits, shader Plouf/Particules)
+            rendu.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.BlendProbes;
             return ps;
         }
 

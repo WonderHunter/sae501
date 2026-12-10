@@ -216,7 +216,8 @@ namespace Plouf
             message.alpha = Mathf.Clamp01(reste * 3f);
             message.transform.localScale = Vector3.one * (1f + Mathf.Clamp01(reste - 1f) * 0.3f);
 
-            alerte.text = Coureur.Fini ? "" : Coureur.MauvaisSens ? "MAUVAIS SENS !" : Coureur.HorsPiste ? "HORS PISTE" : "";
+            alerte.text = Coureur.Fini ? "" : Coureur.EnRepechage ? "REPÊCHÉ !" : Coureur.MauvaisSens ? "MAUVAIS SENS !"
+                        : Coureur.HorsPiste ? "HORS PISTE" : "";
         }
     }
 }

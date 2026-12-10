@@ -64,10 +64,10 @@ ModelImporter:
     indexFormat: 0
     secondaryUVAngleDistortion: 8
     secondaryUVAreaDistortion: 15.000001
-    secondaryUVHardAngle: 88
+    secondaryUVHardAngle: 70
     secondaryUVMarginMethod: 1
-    secondaryUVMinLightmapResolution: 40
-    secondaryUVMinObjectScale: 1
+    secondaryUVMinLightmapResolution: 1
+    secondaryUVMinObjectScale: 0.3
     secondaryUVPackMargin: 4
     useFileScale: 1
     strictVertexDataChecks: 0

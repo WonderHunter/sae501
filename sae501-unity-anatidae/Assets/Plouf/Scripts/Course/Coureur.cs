@@ -22,6 +22,7 @@ namespace Plouf
         public float FacteurPilote { get; set; } = 1f;
 
         public bool EstJoueur => Joueur >= 0;
+        public bool EnRepechage => repechage != null && repechage.EnCours;
         public float Distance => (Tour - 1) * Piste.Instance.Longueur + S;
 
         bool miParcours;
@@ -30,8 +31,14 @@ namespace Plouf
         float tempsMauvaisSens;
         float meilleureDistance;  // le plus loin atteint (pour voir si l'on avance encore)
         float tempsSansProgres;
+        Repechage repechage;
 
-        void Awake() => Seabob = GetComponent<Seabob>();
+        void Awake()
+        {
+            Seabob = GetComponent<Seabob>();
+            repechage = GetComponent<Repechage>();
+            if (repechage == null) repechage = gameObject.AddComponent<Repechage>();
+        }
 
         /// <summary>Place le coureur sur la grille de départ.</summary>
         public void Preparer(float s, float decalage)
@@ -43,6 +50,7 @@ namespace Plouf
             Fini = false;
             Perles = 0;
             miParcours = false;
+            repechage.Annuler();
             Seabob.Placer(PositionSure(S, decalage), piste.TangentePlate(S));
             OublierProgres();
         }
@@ -58,24 +66,46 @@ namespace Plouf
         {
             var piste = Piste.Instance;
             var p = piste.Position(s, decalage, 1.3f);
-            Seabob.NiveauEau = piste.Surface(s);
+            Seabob.NiveauEau = piste.Surface(s, p);
             Seabob.Courant = Vector3.zero;
             p.y = Mathf.Min(p.y, Seabob.NiveauEau - 0.15f);
             return p;
         }
 
+        /// <summary>Le coureur s'est perdu (ou le joueur le demande) : l'hameçon le repêche et le repose sur la piste, un peu avant
+        /// le dernier endroit où il y était bien.</summary>
         public void Replacer()
         {
+            if (EnRepechage) return;
             var piste = Piste.Instance;
+            // place libre (équipe) : l'hameçon ne repose pas un coureur dans un autre
             float s = PlaceLibre(sSur - 3f);
-            Seabob.Placer(PositionSure(s, 0f), piste.TangentePlate(s));
-            S = s;
+            var arrivee = PositionSure(s, 0f);
             tempsCoince = 0f;
-            OublierProgres();
 #if UNITY_EDITOR
             // pour les tests : on voit où les coureurs se coincent
-            Debug.Log($"Plouf : {nom} replacé à s = {s:0} m (tour {Tour})");
+            Debug.Log($"Plouf : {nom} repêché à s = {S:0} m, reposé à s = {s:0} m (tour {Tour})");
 #endif
+            repechage.Lancer(arrivee, piste.TangentePlate(s), () => Poser(s));
+        }
+
+        /// <summary>Lâché par l'hameçon à l'avancement s.</summary>
+        void Poser(float s)
+        {
+            var piste = Piste.Instance;
+            // perdu juste après la ligne et reposé juste avant : on la repasse à l'envers (comme en reculant)
+            float L = piste.Longueur;
+            if (S < 40f && s > L - 40f && Tour > 0)
+            {
+                Tour--;
+                miParcours = true;
+            }
+            Seabob.Placer(PositionSure(s, 0f), piste.TangentePlate(s));
+            S = s;
+            sSur = s;
+            tempsCoince = 0f;
+            tempsMauvaisSens = 0f;
+            OublierProgres();
         }
 
         /// <summary>
@@ -103,6 +133,12 @@ namespace Plouf
         {
             var piste = Piste.Instance;
             if (piste == null) return;
+            if (EnRepechage)
+            {
+                HorsPiste = false;
+                MauvaisSens = false;
+                return;
+            }
             float L = piste.Longueur;
             float avant = S;
             S = piste.Projeter(transform.position, S);
@@ -126,7 +162,7 @@ namespace Plouf
             if (S > L * 0.4f && S < L * 0.6f) miParcours = true;
 
             // l'eau et le courant de l'endroit (égouts, tuyau, cuvette, chasse d'eau)
-            Seabob.NiveauEau = piste.Surface(S);
+            Seabob.NiveauEau = piste.Surface(S, transform.position);
             float courant = piste.Courant(S);
             Seabob.Courant = courant != 0f ? piste.Tangente(S) * courant : Vector3.zero;
 
@@ -154,7 +190,9 @@ namespace Plouf
             {
                 tempsSansProgres += Time.fixedDeltaTime;
             }
-            if (ecart > 45f || transform.position.y < -70f || tempsCoince > (EstJoueur ? 4f : 2.5f) ||
+            // passé sous le décor (par un trou) : on le repêche tout de suite
+            bool dessous = transform.position.y < piste.Plancher(S) - 4f;
+            if (dessous || ecart > 45f || transform.position.y < -70f || tempsCoince > (EstJoueur ? 4f : 2.5f) ||
                 tempsSansProgres > (EstJoueur ? 7f : 4f)) Replacer();
             if (!EstJoueur && MauvaisSens && tempsMauvaisSens > 3f) Replacer();
         }
