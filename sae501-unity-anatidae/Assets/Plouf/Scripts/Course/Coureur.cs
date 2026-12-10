@@ -67,7 +67,7 @@ namespace Plouf
         public void Replacer()
         {
             var piste = Piste.Instance;
-            float s = piste.Boucler(sSur - 3f);
+            float s = PlaceLibre(sSur - 3f);
             Seabob.Placer(PositionSure(s, 0f), piste.TangentePlate(s));
             S = s;
             tempsCoince = 0f;
@@ -76,6 +76,27 @@ namespace Plouf
             // pour les tests : on voit où les coureurs se coincent
             Debug.Log($"Plouf : {nom} replacé à s = {s:0} m (tour {Tour})");
 #endif
+        }
+
+        /// <summary>
+        /// Premier endroit libre sur l'axe de la piste, en reculant de 4 m à chaque fois : deux coureurs replacés
+        /// au même endroit apparaissaient l'un dans l'autre et s'éjectaient. On reste sur l'axe (sûr dans les tuyaux).
+        /// </summary>
+        float PlaceLibre(float s)
+        {
+            var piste = Piste.Instance;
+            var course = Course.Instance;
+            for (int i = 0; i < 4; i++)
+            {
+                float essai = piste.Boucler(s - 4f * i);
+                var p = piste.Position(essai, 0f, 1.3f);
+                bool libre = true;
+                if (course != null && course.coureurs != null)
+                    foreach (var autre in course.coureurs)
+                        if (autre != null && autre != this && (autre.transform.position - p).sqrMagnitude < 2.5f * 2.5f) { libre = false; break; }
+                if (libre) return essai;
+            }
+            return piste.Boucler(s);
         }
 
         void FixedUpdate()

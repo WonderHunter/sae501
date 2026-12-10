@@ -246,6 +246,22 @@ namespace Plouf
             }
         }
 
+        /// <summary>Choc contre le décor : FixedUpdate réimpose vitesseAvant à chaque pas, donc sans ça un mur ne ralentissait pas.</summary>
+        void OnCollisionEnter(Collision collision)
+        {
+            if (collision.rigidbody != null) return;  // un autre coureur : la physique s'en charge
+            var avant = Rotation() * Vector3.forward;
+            foreach (var contact in collision.contacts)
+            {
+                if (contact.normal.y > 0.35f) continue;  // le sol
+                // de face on perd 70 % de la vitesse, en frôlant presque rien
+                float choc = Mathf.Clamp01(-Vector3.Dot(avant, contact.normal));
+                vitesseAvant *= 1f - 0.7f * choc;
+                if (choc > 0.5f) turboRestant = 0f;
+                break;
+            }
+        }
+
         void OnCollisionStay(Collision collision)
         {
             foreach (var contact in collision.contacts)
