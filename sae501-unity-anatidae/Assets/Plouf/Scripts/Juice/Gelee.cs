@@ -122,6 +122,8 @@ namespace Plouf
         {
             coureur = GetComponent<Coureur>();
             seabob = GetComponent<Seabob>();
+            // contre un mur, le freinage brutal le faisait pencher en avant, dans le mur : la tête repart en arrière
+            if (seabob != null) seabob.Cogne += (normale, force) => Choc(normale, force);
             phase = UnityEngine.Random.value * 10f;
             clignA = Time.time + UnityEngine.Random.Range(1f, 3f);
         }

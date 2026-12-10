@@ -60,6 +60,9 @@ namespace Plouf
         /// <summary>Appelé quand le seabob plonge dans l'eau après un saut (force de l'impact).</summary>
         public event Action<float> Plouf;
 
+        /// <summary>Appelé quand le seabob tape le décor (direction qui l'éloigne du mur, force de 0 à 1).</summary>
+        public event Action<Vector3, float> Cogne;
+
         Rigidbody corps;
         float vitesseAvant;
         float lacet;
@@ -256,6 +259,7 @@ namespace Plouf
                 if (contact.normal.y > 0.35f) continue;  // le sol
                 // de face on perd 70 % de la vitesse, en frôlant presque rien
                 float choc = Mathf.Clamp01(-Vector3.Dot(avant, contact.normal));
+                Cogne?.Invoke(contact.normal, choc * Mathf.Clamp01(Mathf.Abs(vitesseAvant) / vitesseMax));
                 vitesseAvant *= 1f - 0.7f * choc;
                 if (choc > 0.5f) turboRestant = 0f;
                 break;
