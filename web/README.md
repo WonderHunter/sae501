@@ -4,15 +4,16 @@ Servi sur `https://gestion.sae501.lbalocchi.fr` (serveur Apache, Debian, 45.155.
 
 | Chemin | Rôle |
 |---|---|
-| `index.html` | la page d'attente actuelle (copie de ce qui est en ligne) |
+| `index.html` | le site de promo du jeu (une page, depuis le 2026-12-11 ; remplace la page d'attente, pas encore en ligne) : persos, circuits, commandes, classement en direct, où jouer. Contrastes WCAG AA vérifiés, HTML et CSS validés par le W3C |
 | `retours/` | formulaire d'avis des joueurs (on y arrive par le QR code de la borne) |
 | `api/retours.php` | reçoit un avis, l'enregistre (SQLite) et prévient Discord |
 | `api/parties.php` | reçoit le résultat de chaque partie jouée sur la borne (envoyé par le jeu) |
+| `api/classement.php` | les 5 meilleurs scores (nom de 3 lettres et score), lus par la page d'accueil (lecture seule, publique, cache 60 s) |
 | `api/reglages.php` | donne au jeu les réglages modifiés dans `/admin` (lecture seule, publique) |
 | `api/lib.php` | outils communs (pas appelable depuis le web, voir `api/.htaccess`) |
 | `api/config.exemple.php` | modèle de config ; la vraie `config.php` reste sur le serveur, jamais dans Git |
 | `admin/` | tableau de bord (mot de passe), style petit SaaS : barre latérale avec 4 vues (`?vue=apercu`, `parties`, `avis`, `reglages`), exports CSV. `admin.css` ne dépend plus de `retours.css` (le formulaire des joueurs garde le style du jeu) |
-| `assets/` | couverture et portraits des persos (WebP) |
+| `assets/` | couverture et portraits des persos (WebP) ; `assets/promo/` : images de la page d'accueil (rendus Blender des persos actuels, captures Unity du 2026-12-11) |
 
 ## Le QR code de la borne
 
@@ -27,7 +28,7 @@ Le jeu peut y ajouter la partie jouée ; le formulaire l'affiche et présélecti
 | Paramètre | Valeurs |
 |---|---|
 | `perso` | `poisson-globe`, `poisson-clown`, `pieuvre`, `blobfish`, `crabe`, `huitre` |
-| `circuit` | `volcan-plouf`, `recif-bonbon` |
+| `circuit` | `volcan-plouf`, `recif-bonbon`, `tout-a-l-egout`, `aquarium-englouti`, `grand-plongeon` |
 | `place` | 1 à 6 |
 | `temps` | secondes (ex. `74.3`) |
 | `joueurs` | 1 ou 2 |
@@ -93,7 +94,7 @@ Dans `/admin`, la section « Réglages du jeu » change des valeurs du jeu sans 
 
 3. **Envoyer les fichiers** (remplacer `<dossier-du-site>` par le dossier servi pour `gestion.sae501.lbalocchi.fr`) :
    ```bash
-   scp -r retours api admin assets <utilisateur>@45.155.170.66:<dossier-du-site>/
+   scp -r index.html retours api admin assets <utilisateur>@45.155.170.66:<dossier-du-site>/
    ```
 
 4. **La config**, sur le serveur :
