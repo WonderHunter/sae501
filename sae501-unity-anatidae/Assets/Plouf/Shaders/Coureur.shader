@@ -7,6 +7,7 @@
 //     dans les tuyaux sombres) ;
 //   - les reflets de la sonde de reflets (la salle de bain se reflète sur les coques).
 // Couleurs dans les sommets ; alpha = émission (phares, néons). Une seule passe, ni ombre ni lumière en plus.
+// _Fondu (réglé par la caméra, par coureur) : le coureur s'efface en pointillés quand il passe devant la caméra.
 Shader "Plouf/Coureur"
 {
     Properties
@@ -18,6 +19,7 @@ Shader "Plouf/Coureur"
         _Contour ("Liseré de contour", Range(0, 2)) = 0.8
         _ContourMin ("Liseré minimal", Color) = (0.16, 0.2, 0.26, 1)
         _Reflets ("Reflets de la pièce", Range(0, 2)) = 0.8
+        _Fondu ("Visibilité (pointillés)", Range(0, 1)) = 1
     }
     SubShader
     {
@@ -34,7 +36,7 @@ Shader "Plouf/Coureur"
             #pragma multi_compile_fog
             #include "PloufCommun.cginc"
 
-            half _Brillance, _Emission, _Principale, _Contraste, _Contour, _Reflets;
+            half _Brillance, _Emission, _Principale, _Contraste, _Contour, _Reflets, _Fondu;
             half4 _ContourMin;
 
             struct v2f
@@ -60,6 +62,10 @@ Shader "Plouf/Coureur"
 
             half4 frag(v2f i) : SV_Target
             {
+                // fondu en pointillés (_Fondu < 1 : un coureur entre la caméra et le joueur, ou tout près d'elle) : on garde
+                // une part des pixels, selon la trame fine de PloufCommun, et le reste ne se dessine pas
+                if (_Fondu < 0.999)
+                    clip(_Fondu - PloufTrame(i.pos.xy));
                 half3 n = normalize(i.normale);
                 float3 V = normalize(_WorldSpaceCameraPos - i.monde);
                 half nv = saturate(dot(n, V));

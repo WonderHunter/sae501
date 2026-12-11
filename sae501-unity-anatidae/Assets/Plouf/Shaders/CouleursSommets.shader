@@ -3,6 +3,7 @@
 // Éclairage léger (une seule lumière, diffus adouci + petit reflet brillant façon plastique Fall Guys) :
 // la borne n'a pas de carte graphique, le modèle « Standard » de Unity coûtait trop cher.
 // Sous l'eau, des caustiques (reflets de lumière qui dansent) sur ce qui regarde vers le haut.
+// _Fondu (réglé par la caméra sur les coureurs) : le coureur s'efface en pointillés quand il passe devant la caméra.
 Shader "Plouf/CouleursSommets"
 {
     Properties
@@ -11,6 +12,7 @@ Shader "Plouf/CouleursSommets"
         _Emission ("Force de l'émission", Range(0, 6)) = 2.5
         _Caustiques ("Caustiques sous l'eau", Range(0, 1)) = 0.55
         _TeinteEau ("Teinte bleue sous l'eau", Range(0, 1)) = 1
+        _Fondu ("Visibilité (pointillés)", Range(0, 1)) = 1
     }
     SubShader
     {
@@ -26,12 +28,17 @@ Shader "Plouf/CouleursSommets"
             float4 couleur;
             float3 worldPos;
             float3 worldNormal;
+            float4 screenPos;
         };
 
         half _Brillance;
         half _Emission;
         half _Caustiques;
         half _TeinteEau;
+        half _Fondu;
+
+        // fondu en pointillés : on garde une part des pixels selon une trame fine (bruit de gradient entrelacé)
+        float PloufTrame(float2 px) { return frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715)))); }
 
         // diffus « enveloppant » (les ombres propres restent douces) + reflet brillant
         half4 LightingPlouf(SurfaceOutput s, half3 lumiere, half3 milieu, half attenuation)
@@ -52,6 +59,8 @@ Shader "Plouf/CouleursSommets"
 
         void surf(Input IN, inout SurfaceOutput o)
         {
+            if (_Fondu < 0.999)
+                clip(_Fondu - PloufTrame(IN.screenPos.xy / max(IN.screenPos.w, 1e-5) * _ScreenParams.xy));
             float3 c = IN.couleur.rgb;
             #ifndef UNITY_COLORSPACE_GAMMA
             c = GammaToLinearSpace(c);
