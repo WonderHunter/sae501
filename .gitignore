@@ -27,3 +27,6 @@ web/api/config.php
 
 # rendus intermédiaires des vidéos de lancement (/brag) : la vidéo finale est dans crea/promo/
 /brag-output*/
+
+# vidéo attract de la borne (29 Mo) : gardée en local, copiée à côté du build ; se refait avec crea/outils/attract/
+/crea/promo/attract.mp4
