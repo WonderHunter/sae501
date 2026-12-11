@@ -67,8 +67,8 @@ Shader "Plouf/Coureur"
                 // lumière principale lue dans la sonde : direction du gradient (ordre 1), couleur = son amplitude
                 half3 gradient = unity_SHAr.xyz * 0.299 + unity_SHAg.xyz * 0.587 + unity_SHAb.xyz * 0.114;
                 half3 L = gradient / max(length(gradient), 1e-4);
-                half3 cle = max(half3(dot(unity_SHAr.xyz, L), dot(unity_SHAg.xyz, L), dot(unity_SHAb.xyz, L)), 0);
-                half3 ambiance = max(ShadeSH9(half4(n, 1)), 0);
+                half3 cle = PloufGris(max(half3(dot(unity_SHAr.xyz, L), dot(unity_SHAg.xyz, L), dot(unity_SHAb.xyz, L)), 0));
+                half3 ambiance = PloufAssagir(max(ShadeSH9(half4(n, 1)), 0));
 
                 // terminateur doux : la forme se lit (côté éclairé / côté ombre) même sous une lumière plate
                 half ndl = dot(n, L);
@@ -83,7 +83,7 @@ Shader "Plouf/Coureur"
 
                 // liseré : la lumière de derrière le coureur, vue de la caméra
                 half bord = pow(1 - nv, 3);
-                half3 derriere = max(ShadeSH9(half4(-V, 1)), 0);
+                half3 derriere = PloufGris(max(ShadeSH9(half4(-V, 1)), 0));
                 half3 lisere = bord * (derriere * _Contour + _ContourMin.rgb);
 
                 // reflets de la pièce (sonde cuite), surtout sur les bords

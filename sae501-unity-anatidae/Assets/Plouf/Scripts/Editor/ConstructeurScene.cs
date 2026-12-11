@@ -113,7 +113,11 @@ namespace Plouf.Editeur
                 m.color = new Color(1f, 0.95f, 0.98f);
                 m.SetFloat("_Glossiness", 0.95f);
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", new Color(0.35f, 0.3f, 0.35f));
+                // couleur sRGB : 0.35 ne faisait que 0.1 en espace linéaire, les perles sortaient brunes dans l'ombre
+                m.SetColor("_EmissionColor", new Color(0.75f, 0.72f, 0.78f));
+                // sans ce drapeau (« émission noire » par défaut), Unity retire _EMISSION en revalidant le matériau :
+                // les perles ne prenaient plus que la lumière (orangée) des sondes et sortaient brun foncé
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             });
             var matCiel = Materiau("Ciel", "Skybox/Procedural", m =>
             {

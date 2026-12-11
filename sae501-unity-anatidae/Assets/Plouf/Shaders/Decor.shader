@@ -192,6 +192,7 @@ Shader "Plouf/Decor"
                     dirLum = _WorldSpaceLightPos0.xyz;
                     concentre = 0.6;
                 #endif
+                lum = PloufAssagir(lum);
 
                 // --- caustiques : la lumière qui traverse les vaguelettes se concentre en filets qui dansent ---
                 // profondeur : < 0 dans les tuyaux pleins (caustiques, mais la lumière vient des néons, pas de la surface)

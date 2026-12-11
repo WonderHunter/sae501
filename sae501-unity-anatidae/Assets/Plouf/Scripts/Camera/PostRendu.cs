@@ -4,7 +4,7 @@ namespace Plouf
 {
     /// <summary>
     /// Finition de l'image d'une caméra (un joueur) : halo autour de ce qui brille (lampes, néons, reflets du soleil),
-    /// tons de cinéma (ACES), couleurs un peu plus vives, vignette, antialiasing léger, tramage.
+    /// tons de cinéma (ACES), saturation et contraste, vignette, antialiasing léger, tramage.
     /// L'image est calculée en HDR (R11G11B10) ; le halo commence à mi-résolution et descend sur 5 paliers :
     /// moins de 1 ms sur la borne (pas de carte graphique).
     /// </summary>
@@ -12,12 +12,12 @@ namespace Plouf
     public class PostRendu : MonoBehaviour
     {
         public Shader shader;
-        [Range(0f, 4f)] public float exposition = 1.15f;
-        [Tooltip("Force du halo")] [Range(0f, 2f)] public float halo = 0.55f;
+        [Range(0f, 4f)] public float exposition = 1f;
+        [Tooltip("Force du halo")] [Range(0f, 2f)] public float halo = 0.35f;
         [Tooltip("Luminosité (après exposition) à partir de laquelle ça brille")] public float seuil = 1.8f;
         [Range(0.01f, 1f)] public float genou = 0.6f;
-        [Range(0f, 2f)] public float saturation = 1.12f;
-        [Range(0.5f, 1.5f)] public float contraste = 1.04f;
+        [Range(0f, 2f)] public float saturation = 0.92f;
+        [Range(0.5f, 1.5f)] public float contraste = 0.93f;
         public Color teinte = Color.white;
         [Range(0f, 1f)] public float vignette = 0.32f;
         public bool antialiasing = true;

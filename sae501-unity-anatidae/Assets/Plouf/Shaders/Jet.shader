@@ -80,7 +80,7 @@ Shader "Plouf/Jet"
                 o.donnees = v.donnees;
                 o.couleur = half4(GammaToLinearSpace(v.color.rgb), v.color.a);
                 // lumière du lieu, une fois par sommet (moyenne haut / bas : la gerbe est éclairée de partout)
-                o.lieu = max((ShadeSH9(half4(0, 1, 0, 1)) + ShadeSH9(half4(o.normale, 1))) * 0.5, 0);
+                o.lieu = PloufAssagir(max((ShadeSH9(half4(0, 1, 0, 1)) + ShadeSH9(half4(o.normale, 1))) * 0.5, 0));
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
             }

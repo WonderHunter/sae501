@@ -28,6 +28,7 @@ Shader "Plouf/Remous"
             #pragma fragment frag
             #pragma multi_compile_fog
             #include "UnityCG.cginc"
+            #include "PloufCommun.cginc"
 
             sampler2D _Ecume;
             half _Echelle, _Periode, _Lumiere, _Opacite;
@@ -55,7 +56,7 @@ Shader "Plouf/Remous"
                 o.pos = mul(UNITY_MATRIX_VP, monde);
                 o.p = monde.xz / _Echelle;
                 o.flux = v.flux * _Periode / _Echelle;
-                half3 lieu = max(ShadeSH9(half4(0, 1, 0, 1)), 0);
+                half3 lieu = PloufAssagir(max(ShadeSH9(half4(0, 1, 0, 1)), 0));
                 lieu = lerp(dot(lieu, half3(0.3, 0.55, 0.15)).xxx, lieu, 0.45);
                 o.couleur = half4(GammaToLinearSpace(v.color.rgb) * lieu * _Lumiere, v.color.a);
                 UNITY_TRANSFER_FOG(o, o.pos);

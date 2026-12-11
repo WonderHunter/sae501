@@ -36,7 +36,7 @@ ModelImporter:
       takeName: Squelette|Capacite
       internalID: 2908408087585223650
       firstFrame: 0
-      lastFrame: 27
+      lastFrame: 78
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -65,7 +65,7 @@ ModelImporter:
       takeName: Squelette|Rouler
       internalID: 4197876901275785988
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 48
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -94,7 +94,7 @@ ModelImporter:
       takeName: Squelette|Touche
       internalID: 1229569691282247095
       firstFrame: 0
-      lastFrame: 30
+      lastFrame: 39
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -123,7 +123,7 @@ ModelImporter:
       takeName: Squelette|Ulti
       internalID: -8814503921561485959
       firstFrame: 0
-      lastFrame: 18
+      lastFrame: 168
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

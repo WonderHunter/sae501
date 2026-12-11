@@ -25,6 +25,7 @@ Shader "Plouf/Particules"
             #pragma fragment frag
             #pragma multi_compile_fog
             #include "UnityCG.cginc"
+            #include "PloufCommun.cginc"
 
             half _Lumiere, _Propre, _Coeur, _Proche;
 
@@ -49,7 +50,7 @@ Shader "Plouf/Particules"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv * 2 - 1;
                 // lumière du lieu (moyenne du haut et du bas de la sonde), calculée une fois par sommet
-                half3 lieu = max((ShadeSH9(half4(0, 1, 0, 1)) + ShadeSH9(half4(0, -1, 0, 1))) * 0.5, 0);
+                half3 lieu = PloufAssagir(max((ShadeSH9(half4(0, 1, 0, 1)) + ShadeSH9(half4(0, -1, 0, 1))) * 0.5, 0));
                 half3 c = GammaToLinearSpace(v.color.rgb);
                 // une goutte collée à l'objectif n'est qu'une grosse tache floue : elle s'efface en approchant
                 float loin = -UnityObjectToViewPos(v.vertex).z;

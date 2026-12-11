@@ -26,6 +26,23 @@ half3 PloufReflet(float3 monde, float3 direction, half rugueux)
     return DecodeHDR(c, unity_SpecCube0_HDR);
 }
 
+// Lumière assagie (réglée par EclairageNiveau, 0 sans réglage = telle quelle). La lumière cuite rebondit sur des murs
+// très colorés (cuivre, tuyau bleu, lampes colorées) et en prenait toute la couleur : on la ramène vers le blanc, sans
+// toucher à la couleur des matières, et on relève les coins sombres (ombres moins dures, coureurs lisibles de dos).
+half _PloufLumiereAssagie;    // 0 : telle quelle, 1 : blanche
+half _PloufLumierePlancher;   // lumière ajoutée dans le noir (s'efface sous une lumière franche)
+
+half3 PloufGris(half3 lum)
+{
+    return lerp(lum, dot(lum, half3(0.2126, 0.7152, 0.0722)).xxx, _PloufLumiereAssagie);
+}
+
+half3 PloufAssagir(half3 lum)
+{
+    lum = PloufGris(lum);
+    return lum + _PloufLumierePlancher / (1 + 4 * dot(lum, half3(0.2126, 0.7152, 0.0722)));
+}
+
 // Bruit de tramage (« interleaved gradient noise ») : pour effacer en pointillés ce qui frôle la caméra.
 float PloufTrame(float2 pixel)
 {

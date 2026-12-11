@@ -220,6 +220,21 @@ class Cylindre:
             return loin + 1
         return ((p - a) - t * le_long).length
 
+    def hors(self, p, rayon, loin):
+        """Champ continu pour couper une face au ras du tuyau : > 0 dehors, < 0 dans le volume (à moins de « rayon » de l'axe
+        et entre les plans des deux bouts) ; loin + 1 si c'est plus loin que « loin »."""
+        p = Vector(p)
+        _co, i, d = self.arbre.find(p)
+        if d > loin + 2:
+            return loin + 1
+        a, t = self.axes[i], self.tangentes[i]
+        valeur = ((p - a) - t * (p - a).dot(t)).length - rayon
+        if i <= 4:
+            valeur = max(valeur, -(p - self.axes[0]).dot(self.tangentes[0]))
+        if i >= len(self.axes) - 5:
+            valeur = max(valeur, (p - self.axes[-1]).dot(self.tangentes[-1]))
+        return valeur
+
 
 # ---------------------------------------------------------------------------
 # Faces orientées et bandes avec une couleur par face
@@ -275,6 +290,22 @@ def tour_uv(rayon, echelle=6.0):
 
 def centre_face(quad):
     return sum((Vector(q) for q in quad), Vector()) / len(quad)
+
+
+def rogner(points, valeurs, attaches):
+    """Partie d'un polygone où valeurs >= 0, coupée en ligne droite sur chaque côté (valeurs : une par coin) ; attaches
+    (coordonnées de texture...) suivent la même coupe. Renvoie (points, attaches) ; moins de 3 points : rien ne reste."""
+    res, res_a, n = [], [], len(points)
+    for k in range(n):
+        k2 = (k + 1) % n
+        if valeurs[k] >= 0:
+            res.append(points[k])
+            res_a.append(attaches[k])
+        if valeurs[k] * valeurs[k2] < 0:
+            f = valeurs[k] / (valeurs[k] - valeurs[k2])
+            res.append(points[k] + (points[k2] - points[k]) * f)
+            res_a.append(tuple(a + (b - a) * f for a, b in zip(attaches[k], attaches[k2])))
+    return res, res_a
 
 
 # ---------------------------------------------------------------------------
@@ -425,7 +456,7 @@ class Niveau:
         cu = self.cuvette
         # bouche du tuyau de cuivre : BEC m après que son axe a traversé la paroi de la cuvette. Le tuyau entre en biais
         # dans la paroi (qui penche) : quand la bouche était au ras de la paroi, son bas restait dedans, et on ressortait
-        # du tuyau dans le creux de la porcelaine. En bec, toute la bouche est dans la cuvette (le reste : voir rampe).
+        # du tuyau dans le creux de la porcelaine. En bec, toute la bouche est dans la cuvette (le reste : voir goulotte).
         s = so(3)
         while s < so(6):
             a = axe(c, s)
@@ -477,6 +508,8 @@ class Niveau:
         p = Vector((x, y, z))
         if any(t.dedans(p) for t in self.interieurs):
             return -5.0                     # tuyaux pleins : caustiques, mais la lumière vient des néons (< 0 : pas d'absorption)
+        if z < EAU_CUVETTE and any(g.distance(p, R_IN + 2) < R_IN + 0.6 for g in getattr(self, "cylindres_goulottes", [])):
+            return EAU_CUVETTE - z          # goulotte (sous le fond de la cuvette) : l'eau de la cuvette, comme le fond
         if z < EAU_EGOUT:
             return EAU_EGOUT - z
         cu = self.cuvette
@@ -484,16 +517,24 @@ class Niveau:
             return EAU_CUVETTE - z
         return 0.0
 
-    def percer(self, lot, m, quad, uv=None, pas=0.45):
+    def percer_creuse(self, lot, m, quad, uv=None):
+        """Comme percer, et en plus le fond de la cuvette s'ouvre sur les goulottes qui mènent aux bouches des tuyaux."""
+        self.percer(lot, m, quad, uv, goulottes=True)
+
+    def percer(self, lot, m, quad, uv=None, pas=0.45, goulottes=False):
         """Pose une face (cuvette, sol, eau, collision) percée au ras des tuyaux qui la traversent. Près d'un tuyau, la face
         est coupée en quatre, encore et encore, mais seulement là où passe le bord du tuyau (morceaux de « pas » m au plus) ;
-        on ne garde que les morceaux dont le centre est dans l'épaisseur de la paroi du tuyau ou dehors (jamais à
-        l'intérieur) : le bord coupé reste caché entre l'intérieur et l'extérieur du tuyau. Plus de jour entre la porcelaine
-        et le tuyau, et plus de trou par où passer sous le décor (avant, on retirait des faces entières de 4 à 6 m)."""
+        les morceaux du bord sont coupés en ligne droite au milieu de l'épaisseur de la paroi (R_IN + 0,5 m) et au plan de la
+        bouche : le bord reste caché dans la paroi, et en travers d'une bouche (l'eau de la cuvette) c'est un trait net. Avant,
+        on gardait ou retirait des morceaux entiers : des dents de scie, qu'on voyait sur l'eau à l'entrée du siphon.
+        goulottes : le fond s'ouvre aussi au-dessus des goulottes (voir goulotte), coupé le long de la jointure (5 cm de
+        recouvrement, sous le rebord)."""
         points = [Vector(q) for q in quad]
+        sillons = getattr(self, "cylindres_goulottes", []) if goulottes else []
+        cylindres = self.trous + sillons
 
         def distance(q, loin):
-            return min(t.distance(q, loin) for t in self.trous)
+            return min(t.distance(q, loin) for t in cylindres)
 
         def morceau(u0, v0, u1, v1):
             uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
@@ -506,9 +547,15 @@ class Niveau:
             if min(distance(q, loin) for q in pts + [centre]) > R_OUT + cote:
                 lot.face(m, pts, uv=None if uv is None else [bilineaire(uv, u, v) for u, v in uvs])   # loin des tuyaux : entière
                 return
-            if cote <= pas:
-                if distance(centre, R_OUT) < R_OUT - 0.35 or any(distance(q, R_OUT) < R_IN + 0.3 for q in pts):
+            if cote <= pas:   # > 0 : à garder (hors des tuyaux et des goulottes)
+                hors = [min([t.hors(q, R_IN + 0.5, R_OUT + 2) for t in self.trous] +
+                            [g.hors(q, R_IN - 0.05, R_IN + 2) for g in sillons]) for q in pts]
+                if max(hors) <= 0:
                     return
+                if min(hors) < 0:
+                    pts, uvs = rogner(pts, hors, uvs)
+                    if len(pts) < 3:
+                        return
                 lot.face(m, pts, uv=None if uv is None else [bilineaire(uv, u, v) for u, v in uvs])
                 return
             us = (u0, (u0 + u1) / 2, u1) if cote_u > pas else (u0, u1)
@@ -659,47 +706,131 @@ class Niveau:
             return "3B82E0", "1F4FA0", "C5FAFE", "pvc"          # le S bleu derrière les toilettes
         return "4B3570", "2B1C45", "FFB35A", "fonte"            # la descente vers les égouts
 
-    def rampe(self, visuel, collision, mat, s_bout, vers):
-        """Bouche d'un tuyau à moitié sous la porcelaine (le siphon part du fond de la cuvette ; le bas de la bouche du
-        cuivre est dans la paroi) : sous la ligne du fond de la cuvette, il ne faut pas pouvoir ressortir à reculons sous le
-        décor (ni dans le creux de la porcelaine). Pas avec un mur plat dans la bouche (vu de dedans, le tuyau avait l'air bouché) : le fond du tuyau remonte en
-        pente jusqu'au bord du fond de la cuvette, comme une bonde. Visible et en collision ; ses bords sont sur le cercle
-        exact, donc un peu derrière la paroi (polygone) du tuyau, et son bout passe sous la paroi : pas de fente."""
+    def goulotte(self, lot, collision, s_bout, vers, n, tour, mat, mat_fond, mat_rebord):
+        """Bouche d'un tuyau dont le bas est sous le fond de la cuvette (le siphon y plonge à 23°, le bas du bec de cuivre
+        entre dans la paroi) : le bas du tuyau continue en GOULOTTE creusée dans la porcelaine, jusqu'à ce qu'il en ressorte,
+        comme une bonde. La bouche reste un rond entier (avant : une pente en biais, et avant elle un mur plat, coupaient le
+        tuyau). Même polygone que le tuyau (raccord exact à la bouche), coupé à la hauteur du fond ; le fond de la cuvette est
+        percé au-dessus (percer_creuse) et un rebord arrondi suit la jointure. Visible et en collision : on ne ressort jamais
+        sous le décor ni dans le creux de la porcelaine."""
         c, cu = self.c, self.cuvette
-        o = axe(c, s_bout)
-        _t, nh, b = cadre(c, s_bout)
-        nu, rr = 28, R_IN - 0.005
-        colonnes = [-rr * math.cos(math.pi * k / nu) for k in range(nu + 1)]
-        demi = [math.sqrt(max(rr * rr - u * u, 0.0)) for u in colonnes]
-        depart = []   # hauteur (repère du tuyau) de la ligne de la porcelaine dans le plan de la bouche, par colonne
-        for u, h in zip(colonnes, demi):
-            v = -h
-            while v < h:
-                p = o + nh * u + b * v
-                if p.z >= cu.z_interieur(p.x, p.y) - 0.05:
-                    break
-                v += 0.05
-            depart.append(min(v, h))
-        chute = max(v0 + h for v0, h in zip(depart, demi))
-        if chute < 0.1:
+
+        def ecart(p):   # > 0 : au-dessus du fond de la cuvette (3 cm de recouvrement avec la porcelaine)
+            return p.z - (cu.z_interieur(p.x, p.y) + 0.03)
+
+        def bas(s):   # point le plus enfoncé de la coupe du tuyau (le fond de la cuvette penche : pas toujours le point du bas)
+            return min(ecart(q) for q in anneau(c, s, R_IN, 48)[:-1])
+
+        if bas(s_bout) > -0.05:
             return
-        longueur = min(14.0, max(3.0, 2.0 * chute))
-        nl = max(4, math.ceil(longueur / 0.75))
-        abscisses = [s_bout - vers * longueur * i / nl for i in range(nl + 1)]
-        rangs = []
-        for i, s in enumerate(abscisses):
-            f = i / nl
-            q = axe(c, s)
-            _t2, nh2, b2 = cadre(c, s)
-            rangs.append([q + nh2 * u + b2 * (v0 + (-h - 0.6 - v0) * f) for u, h, v0 in zip(colonnes, demi, depart)])
+        a, b = 0.0, 40.0
+        if bas(s_bout + vers * b) < 0:
+            info(f"goulotte au bout {s_bout:.0f} : le bas du tuyau ne ressort pas du fond en 40 m")
+            return
+        for _ in range(40):
+            mi = (a + b) / 2
+            if bas(s_bout + vers * mi) < 0:
+                a = mi
+            else:
+                b = mi
+        longueur = b
+        nl = max(4, math.ceil(longueur / 0.5))
+        abscisses = [s_bout + vers * longueur * i / nl for i in range(nl + 1)]
+        rangs = [anneau(c, s, R_IN, n) for s in abscisses]
+        if not hasattr(self, "cylindres_goulottes"):
+            self.cylindres_goulottes = []
+        debut, fin = s_bout - vers * 0.5, abscisses[-1]
+        self.cylindres_goulottes.append(Cylindre(c, min(debut, fin), max(debut, fin), R_IN, pas=0.25))
+
+        # --- la goulotte : les quadrilatères du tuyau prolongé, coupés à la hauteur du fond ---
+        faces = 0
         for i in range(nl):
-            haut = cadre(c, abscisses[i])[2]
-            for k in range(nu):
-                quad = [rangs[i][k], rangs[i + 1][k], rangs[i + 1][k + 1], rangs[i][k + 1]]
-                uv = [(colonnes[k], abscisses[i]), (colonnes[k], abscisses[i + 1]), (colonnes[k + 1], abscisses[i + 1]), (colonnes[k + 1], abscisses[i])]
-                face_vers(visuel, mat, quad, haut, uv=uv)
-                face_vers(collision, collision.materiaux[0], quad, haut)
-        info(f"rampe au bout {s_bout:.0f} : chute {chute:.1f} m sur {longueur:.1f} m")
+            centre_axe = axe(c, (abscisses[i] + abscisses[i + 1]) / 2)
+            for j in range(n):
+                quad = [rangs[i][j], rangs[i + 1][j], rangs[i + 1][j + 1], rangs[i][j + 1]]
+                uvs = [(tour * j / n, abscisses[i]), (tour * j / n, abscisses[i + 1]),
+                       (tour * (j + 1) / n, abscisses[i + 1]), (tour * (j + 1) / n, abscisses[i])]
+                pts, pts_uv = rogner(quad, [-ecart(q) for q in quad], uvs)
+                if len(pts) < 3:
+                    continue
+                angle = math.degrees(2 * math.pi * (j + 0.5) / n - math.pi / 2)
+                m = mat_fond if abs((angle + 90 + 180) % 360 - 180) < 14 else mat   # la bande sombre du fond continue
+                vers_axe = centre_axe - centre_face(pts)
+                face_vers(lot, m, pts, vers_axe, uv=pts_uv)
+                face_vers(collision, collision.materiaux[0], pts, vers_axe)
+                faces += 1
+
+        # --- jointure : sur chaque rangée, l'arc du tuyau qui est sous le fond (autour de son point le plus enfoncé, pas
+        # forcément le bas : le fond penche) ; ses deux bouts, à la hauteur du fond, de chaque côté de la goulotte ---
+        def arc_sous_le_fond(s):
+            o = axe(c, s)
+            _t, nh, bb = cadre(c, s)
+
+            def point(phi, r=R_IN):
+                return o + (nh * math.cos(phi) + bb * math.sin(phi)) * r
+
+            nb = 180
+            pas_a = 2 * math.pi / nb
+            phis = [-math.pi / 2 + pas_a * k for k in range(nb)]
+            e = [ecart(point(ph)) for ph in phis]
+            k0 = min(range(nb), key=lambda k: e[k])
+            phi0 = phis[k0]
+            if e[k0] >= 0:
+                return [(point(phi0), phi0, phi0, point)] * 2
+            bouts = []
+            for sens in (1, -1):
+                k = 0
+                while e[(k0 + sens * (k + 1)) % nb] < 0 and k < nb // 2:
+                    k += 1
+                lo, hi = phi0 + sens * pas_a * k, phi0 + sens * pas_a * (k + 1)
+                for _ in range(25):
+                    mi = (lo + hi) / 2
+                    if ecart(point(mi)) < 0:
+                        lo = mi
+                    else:
+                        hi = mi
+                bouts.append((point(hi), hi, phi0, point))
+            return bouts
+
+        arcs = [arc_sous_le_fond(s) for s in abscisses]
+        tour_joint = [arcs[i][0] for i in range(nl + 1)] + [arcs[i][1] for i in range(nl, -1, -1)]
+        # le rebord : bourrelet arrondi posé sur la jointure, en U autour de la goulotte. Coupe : sur la porcelaine (50 cm
+        # dehors), dessus (7 cm), bord (45 cm au-dessus de la goulotte), puis il redescend sur la paroi de la goulotte (48 cm
+        # le long du rond). « dedans » : à plat, en travers de la jointure, du côté de la goulotte
+        haut = Vector((0, 0, 1))
+        fonds = [arcs[i][0][3](arcs[i][0][2]) for i in range(nl + 1)]
+        pos = [j[0] for j in tour_joint]
+        coupes = []
+        for k, (p, phi, phi0, point) in enumerate(tour_joint):
+            a, b = k - 1, k + 1
+            le_long = pos[min(b, len(pos) - 1)] - pos[max(a, 0)]
+            while Vector((le_long.x, le_long.y)).length < 1e-3 and (a > 0 or b < len(pos) - 1):
+                a, b = max(a - 1, 0), min(b + 1, len(pos) - 1)
+                le_long = pos[b] - pos[a]
+            dedans = Vector((-le_long.y, le_long.x, 0.0)).normalized()
+            rang = k if k <= nl else 2 * nl + 1 - k
+            vers_fond = fonds[max(0, rang - 4)] - p     # point le plus bas de la goulotte, 2 m vers la bouche
+            if dedans.dot(Vector((vers_fond.x, vers_fond.y, 0.0))) < 0:
+                dedans = -dedans
+            cote_porcelaine = p - dedans * 0.5
+            cote_porcelaine.z = cu.z_interieur(cote_porcelaine.x, cote_porcelaine.y) + 0.025
+            dessus = p + haut * 0.07 + dedans * 0.1
+            bord = p + dedans * 0.45 + haut * 0.02
+            descente = 0.06 if phi > phi0 else -0.06
+            paroi = point(phi0 if abs(phi - phi0) < 0.06 else phi - descente, R_IN - 0.02)
+            coupes.append((cote_porcelaine, dessus, bord, paroi, p))
+        for k in range(len(coupes) - 1):
+            a0, a1 = coupes[k], coupes[k + 1]
+            if (a0[4] - a1[4]).length < 1e-4:
+                continue
+            for e in range(3):
+                quad = [a0[e], a1[e], a1[e + 1], a0[e + 1]]
+                vers_dehors = haut if e < 2 else centre_face(quad) - (a0[4] + a1[4]) / 2
+                face_vers(lot, mat_rebord, quad, vers_dehors)
+        # bouts du rebord à la bouche : fermés, tournés vers l'intérieur du tuyau
+        for coupe in (coupes[0], coupes[-1]):
+            face_vers(lot, mat_rebord, list(coupe[:4]), c.tangente(s_bout) * -vers)
+        info(f"goulotte au bout {s_bout:.0f} : {longueur:.1f} m, {faces} faces, rebord de {len(coupes)} points")
 
     def tuyau(self, debut, fin, nom, collision):
         c = self.c
@@ -774,10 +905,11 @@ class Niveau:
             if self.milieu(s_bout + vers * 2) == 2:
                 self.bouches_cuvette.append((s_bout, -vers))
                 ri, re = anneau(c, s_bout, R_IN, n), anneau(c, s_bout, R_OUT, n)
+                base, joint, _l, matiere = self.couleurs_tuyau(s_bout - vers * 0.5)
                 for j in range(n):
-                    base, _j, _l, matiere = self.couleurs_tuyau(s_bout - vers * 0.5)
                     face_vers(dehors, m(base, matiere), [ri[j], ri[j + 1], re[j + 1], re[j]], c.tangente(s_bout) * vers)
-                self.rampe(dehors, collision, m(base, matiere), s_bout, vers)
+                self.goulotte(dehors, collision, s_bout, vers, n, tour, m(base, matiere), m(joint, matiere),
+                              D.mat("E4E9F0", 0.25, 0.8, matiere="porcelaine"))
         dehors.fin(lisse=True)
         # flèches au fond : on voit dans quel sens nager
         fleches = D.Lot(nom + " fleches", [D.mat(A.JAUNE, 0.3, 0.2, emission=2.0, matiere="lampe")])
@@ -839,14 +971,14 @@ class Niveau:
             return r >= cu.r_ile(math.atan2(m.y, m.x)) - 4   # caché sous l'île
 
         lot = D.Lot("Cuvette", [])
-        bande(lot, rangs, couleur, garder=garder, uv=lambda i, j: (tour * j / n, arc[i]), poser=self.percer)
+        bande(lot, rangs, couleur, garder=garder, uv=lambda i, j: (tour * j / n, arc[i]), poser=self.percer_creuse)
         lot.fin(lisse=True)
         # collision : intérieur et lèvre (pas le pied)
         nc = 48
         ac = [2 * math.pi * j / nc for j in range(nc + 1)]
         profil_col = INTERIEUR[::2] + [INTERIEUR[-1]] + LEVRE
         bande(collision, [[cu.point(a, rho, z) for a in ac] for rho, z in profil_col], lambda i, j: collision.materiaux[0],
-              garder=garder, poser=self.percer)
+              garder=garder, poser=self.percer_creuse)
         # mur invisible au-dessus du bord : on ne sort pas de la cuvette par un saut (faces vers l'intérieur, comme la paroi)
         bande(collision, [[cu.point(a, 1.17, z) for a in ac] for z in (40.0, 52.0, 64.0, 76.0)],
               lambda i, j: collision.materiaux[0], poser=self.percer)
