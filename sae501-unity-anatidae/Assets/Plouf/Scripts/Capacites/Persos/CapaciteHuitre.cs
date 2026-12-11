@@ -22,7 +22,6 @@ namespace Plouf
         {
             statut.Proteger(2.95f);
             yield return A(0.16f);
-            Crier("CLAP !", Color.white, Ui.Violet, 1.1f);
             if (gelee != null) gelee.Choc(Vector3.down, 0.5f);
             yield return A(3.5f);
         }
@@ -33,12 +32,11 @@ namespace Plouf
             foreach (var tir in Tirs)
             {
                 yield return A(tir);
-                if (tir == Tirs[0]) Crier("PTOU PTOU !", Color.white, Ui.Violet, 1f);
                 if (gelee != null) gelee.Recul(0.35f);
                 var dir = Quaternion.AngleAxis(Random.Range(-4f, 4f), transform.up) * Visee(visee);
                 var p = Lancer("Perle", perle, langue.position + dir * 0.8f, dir * 42f + seabob.Corps.linearVelocity, 1.6f, 1.5f);
                 p.rayon = 1f;
-                p.Touche = c => Frapper(c, 0.6f, dir * 4f + Vector3.up * 2f, cri: "PLOC !");
+                p.Touche = c => Frapper(c, 0.6f, dir * 4f + Vector3.up * 2f);
             }
             yield return A(1.9f);
         }

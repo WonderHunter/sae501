@@ -28,10 +28,8 @@ namespace Plouf
         protected override IEnumerator DeroulerCapacite()   // animation de 3 s
         {
             statut.Proteger(2.9f);
-            Crier("POUF !", Ui.Jaune, Ui.Orange, 1.2f);
             if (gelee != null) gelee.Etirer(0.6f);
             yield return A(2.9f);
-            Crier("PFFFT !", Color.white, Ui.Orange, 0.8f);
             yield return A(3f);
         }
 
@@ -42,7 +40,6 @@ namespace Plouf
             {
                 yield return A(tir);
                 if (gelee != null) gelee.Recul(0.5f);
-                if (tir == Tirs[0]) Crier("PIOU PIOU !", Color.white, Ui.Orange, 1f);
                 foreach (var angle in Angles) Carapace(sens, angle);
             }
             yield return A(1.8f);
@@ -78,7 +75,7 @@ namespace Plouf
                 else if (u < -bord) { u = -2f * bord - u; vu = Mathf.Abs(vu); }
                 return piste.Position(s, u, 1.3f + 0.25f * Mathf.Abs(Mathf.Sin(age * 11f)));   // petits sauts en glissant
             };
-            p.Touche = c => Frapper(c, 1.2f, (c.transform.position - p.transform.position).normalized * 5f + Vector3.up * 3f, cri: "PIK !");
+            p.Touche = c => Frapper(c, 1.2f, (c.transform.position - p.transform.position).normalized * 5f + Vector3.up * 3f);
         }
 
         public override bool IAVeutCapacite() => Adversaire(5f, -1f) != null;

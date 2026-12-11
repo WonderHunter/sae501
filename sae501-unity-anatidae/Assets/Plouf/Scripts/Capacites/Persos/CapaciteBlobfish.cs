@@ -20,14 +20,12 @@ namespace Plouf
         protected override IEnumerator DeroulerCapacite()   // animation de 3,5 s (page 3D) : en boule de 0,3 s à 3,05 s
         {
             statut.Proteger(3f);
-            Crier("BLOB !", Ui.Rose, Color.white, 1.1f);
             yield return A(3.5f);
         }
 
         protected override IEnumerator DeroulerUlti(float visee)   // animation de 2 s (page 3D) : les lèvres sont au plus gros à 0,6 s, SMACK à 1 s
         {
             yield return A(0.6f);
-            Crier("MWAAAH !", Ui.Rose, Color.white, 1.1f);
             if (gelee != null) gelee.Recul(0.6f);
             var cible = Adversaire(70f, 0.35f);
             var levres = Os("Levres");
@@ -42,7 +40,7 @@ namespace Plouf
                 };
             p.Touche = c =>
             {
-                if (Frapper(c, 0f, Vector3.zero, colle: dureeColle, cri: "SMACK !", vitesseGardee: 0.1f)) Effets.Bave(c.transform, dureeColle);
+                if (Frapper(c, 0f, Vector3.zero, colle: dureeColle, vitesseGardee: 0.1f)) Effets.Bave(c.transform, dureeColle);
             };
             yield return A(2f);
         }

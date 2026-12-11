@@ -63,6 +63,7 @@ namespace Plouf
             if (!Prete || !PeutAgir) return false;
             occupe = true;
             Jouer("Capacite");
+            Crier(false);
             StartCoroutine(Derouler(DeroulerCapacite(), false));
             return true;
         }
@@ -75,6 +76,7 @@ namespace Plouf
             ultisLances++;
             occupe = true;
             Jouer("Ulti");
+            Crier(true);
             StartCoroutine(Derouler(DeroulerUlti(visee), true));
             return true;
         }
@@ -222,15 +224,15 @@ namespace Plouf
             return centre + (vers.sqrMagnitude > 0.01f ? vers.normalized : c.transform.right) * 0.8f;
         }
 
-        /// <summary>Onomatopée au-dessus de soi (pour annoncer une capacité : POUF !, ZING !...).</summary>
-        protected void Crier(string texte, Color fond, Color couleurTexte, float taille = 1f)
-        {
-            var p = gelee != null ? gelee.CentreCorps + Vector3.up * 1.1f : transform.position + Vector3.up * 2.4f;
-            Onomatopees.Afficher(p, texte, fond, couleurTexte, taille, transform, coureur);
-        }
+        /// <summary>
+        /// L'onomatopée du lancement (POUF !, ZING !...), à côté de soi : une seule, au moment où l'on appuie.
+        /// Image Resources/Onomatopees/&lt;perso&gt;_capacite ou _ulti (globe, clown, pieuvre, crabe, blobfish, huitre).
+        /// </summary>
+        void Crier(bool ulti)
+            => Onomatopees.Afficher(coureur, GetType().Name.Replace("Capacite", "").ToLowerInvariant() + (ulti ? "_ulti" : "_capacite"));
 
-        protected bool Frapper(Coureur c, float etourdi, Vector3 poussee, float colle = 0f, string cri = "PAF !", float vitesseGardee = 0.5f)
-            => c.GetComponent<Statut>().Toucher(coureur, etourdi, poussee, colle, cri, vitesseGardee);
+        protected bool Frapper(Coureur c, float etourdi, Vector3 poussee, float colle = 0f, float vitesseGardee = 0.5f)
+            => c.GetComponent<Statut>().Toucher(coureur, etourdi, poussee, colle, vitesseGardee);
 
         protected Projectile Lancer(string nom, Mesh mesh, Vector3 position, Vector3 vitesse, float vie, float echelle = 1f)
             => Projectile.Lancer(nom, mesh, materiau, position, vitesse, coureur, vie, echelle);

@@ -28,30 +28,25 @@ namespace Plouf
             var victime = Adversaire(portee, -0.2f) ?? Adversaire(portee * 0.8f, -1f);
             if (victime == null)
             {
-                yield return A(0.3f);
-                Crier("CLIC CLAC ?", Color.white, Ui.Violet, 0.8f);
                 yield return A(DureeCapacite);
                 yield break;
             }
             var v = victime;
             yield return A(Pinces[0]);
-            bool touche = Pincer(v);
-            yield return A(Pinces[1]);
-            // 2e coup de pince : le coureur est déjà étourdi, juste la bulle (Toucher n'en remet pas une si vite)
-            if (touche) Onomatopees.Afficher(Visage(v) + Vector3.up * 0.5f, "CRAC !", Ui.Jaune, Onomatopees.Rouge, 1.2f, v.transform, coureur, v);
+            Pincer(v);
+            yield return A(Pinces[1]);   // 2e coup de pince : le coureur est déjà étourdi
             yield return A(DureeCapacite);
         }
 
         bool Pincer(Coureur c)
         {
             if ((c.transform.position - transform.position).magnitude > portee * 1.4f) return false;
-            return Frapper(c, 1f, transform.forward * 2f + Vector3.up * 6f, cri: "CRAC !");
+            return Frapper(c, 1f, transform.forward * 2f + Vector3.up * 6f);
         }
 
         protected override IEnumerator DeroulerUlti(float visee)   // animation de 2,8 s (page 3D)
         {
             yield return A(Lancer_);
-            Crier("ZING !", Color.white, Ui.Violet, 0.9f);
             if (gelee != null) gelee.Recul(0.4f);
             var main = Os("Pince_D");
             var p = Lancer("Pince boomerang", pince, main.position, transform.forward * 30f, Vol + 0.05f, 1.3f);
@@ -65,9 +60,8 @@ namespace Plouf
                 return main.position + transform.forward * (Portee * Mathf.Sin(Mathf.PI * s))
                        + transform.right * (Ecart * Mathf.Sin(2f * Mathf.PI * s)) + Vector3.up * (0.6f * Mathf.Sin(Mathf.PI * s));
             };
-            p.Touche = c => Frapper(c, 1.4f, (c.transform.position - transform.position).normalized * 6f + Vector3.up * 3f, cri: "TCHAK !");
+            p.Touche = c => Frapper(c, 1.4f, (c.transform.position - transform.position).normalized * 6f + Vector3.up * 3f);
             yield return A(Lancer_ + Vol);
-            Crier("HOP !", Ui.Jaune, Ui.Violet, 0.8f);
             if (gelee != null) gelee.Choc(-transform.forward, 0.4f);
             yield return A(DureeUlti);
         }

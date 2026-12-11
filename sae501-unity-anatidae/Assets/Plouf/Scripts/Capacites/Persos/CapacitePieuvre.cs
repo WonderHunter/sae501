@@ -17,7 +17,6 @@ namespace Plouf
         static readonly float[] Claques = { 0.62f, 1.12f, 1.62f, 2.12f };   // contacts (SLAPS de la page : droite, gauche, droite, gauche)
         const float DureeCapacite = 2.6f;
         const float Pouf = 0.42f, Retour = 5f, DureeUlti = 5.6f;   // ulti : nuage d'encre, invisible jusqu'à 5 s
-        static readonly string[] Mots = { "CLAC !", "SCHLAK !", "CLAC !", "PAF !" };
 
         Renderer[] rendus;
         Material[] avant;
@@ -32,27 +31,25 @@ namespace Plouf
         protected override IEnumerator DeroulerCapacite()   // animation de 2,6 s (page 3D)
         {
             var cibles = Proches(portee, 2);
-            if (cibles.Count == 0) Crier("FLAP FLAP !", Color.white, Ui.Violet, 0.8f);
             for (int i = 0; i < Claques.Length && cibles.Count > 0; i++)
             {
                 yield return A(Claques[i]);
-                Fesser(cibles[i % cibles.Count], Mots[i]);
+                Fesser(cibles[i % cibles.Count]);
             }
             yield return A(DureeCapacite);
         }
 
-        void Fesser(Coureur c, string mot)
+        void Fesser(Coureur c)
         {
             if ((c.transform.position - transform.position).magnitude > portee * 1.4f) return;
             // une claque sur les fesses : il saute en avant
-            Frapper(c, 0.6f, c.transform.forward * 7f + Vector3.up * 3.5f, cri: mot, vitesseGardee: 0.7f);
+            Frapper(c, 0.6f, c.transform.forward * 7f + Vector3.up * 3.5f, vitesseGardee: 0.7f);
         }
 
         protected override IEnumerator DeroulerUlti(float visee)   // animation de 5,6 s (page 3D) : POUF à 0,42 s, revient à 5 s
         {
             statut.RendreInvisible(Retour + 0.1f);
             yield return A(Pouf);
-            Crier("POUF !", Color.white, Ui.Violet, 1.1f);
             Effets.Pouf(Os("Corps").position);
             Cacher(true);
             while (Ecoule < Retour)
@@ -62,7 +59,6 @@ namespace Plouf
             }
             Cacher(false);
             Effets.Pouf(Os("Corps").position);
-            Crier("TADAAA !", Ui.Jaune, Ui.Violet, 1f);
             if (gelee != null) gelee.Etirer(0.5f);
             yield return A(DureeUlti);
         }

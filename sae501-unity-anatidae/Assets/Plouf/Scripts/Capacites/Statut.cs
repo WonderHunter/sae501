@@ -10,7 +10,7 @@ namespace Plouf
     [RequireComponent(typeof(Coureur))]
     public class Statut : MonoBehaviour
     {
-        float protegeJusqua = -1f, invisibleJusqua = -1f, etourdiJusqua = -1f, colleJusqua = -1f, criJusqua = -1f;
+        float protegeJusqua = -1f, invisibleJusqua = -1f, etourdiJusqua = -1f, colleJusqua = -1f, rebondJusqua = -1f;
 
         public bool Protege => Time.time < protegeJusqua;
         public bool Invisible => Time.time < invisibleJusqua;
@@ -36,7 +36,7 @@ namespace Plouf
 
         public void Reinitialiser()
         {
-            protegeJusqua = invisibleJusqua = etourdiJusqua = colleJusqua = criJusqua = -1f;
+            protegeJusqua = invisibleJusqua = etourdiJusqua = colleJusqua = rebondJusqua = -1f;
             Update();
         }
 
@@ -44,17 +44,16 @@ namespace Plouf
         /// Une attaque arrive. etourdi / colle : durées (s) ; poussee : vitesse ajoutée (m/s).
         /// Renvoie false si elle n'a rien fait (protégé, invisible, déjà arrivé).
         /// </summary>
-        public bool Toucher(Coureur auteur, float etourdi, Vector3 poussee, float colle = 0f, string cri = "PAF !", float vitesseGardee = 0.5f)
+        public bool Toucher(Coureur auteur, float etourdi, Vector3 poussee, float colle = 0f, float vitesseGardee = 0.5f)
         {
             var tete = gelee != null ? gelee.CentreCorps + Vector3.up * 0.6f : transform.position + Vector3.up * 1.8f;
             if (Intouchable || coureur.Fini)
             {
                 // ça rebondit dessus
-                if (!coureur.Fini && Time.time > criJusqua)
+                if (!coureur.Fini && Time.time > rebondJusqua)
                 {
-                    Onomatopees.Afficher(tete, Invisible ? "RATÉ !" : "BOING !", Color.white, Ui.Violet, 0.9f, transform, coureur, auteur);
                     if (gelee != null) gelee.Choc(poussee * 0.3f, 0.4f);
-                    criJusqua = Time.time + 0.5f;
+                    rebondJusqua = Time.time + 0.5f;
                 }
                 return false;
             }
@@ -68,13 +67,6 @@ namespace Plouf
             {
                 Effets.Paf(tete, colle > 0f ? Ui.Rose : Ui.Jaune);
                 if (capacite != null) capacite.JouerTouche();
-            }
-            // l'onomatopée (pas une par image quand un jet d'eau touche en continu)
-            if (Time.time > criJusqua)
-            {
-                if (colle > 0f) Onomatopees.Afficher(tete, cri, Ui.Rose, Color.white, 1.15f, transform, coureur, auteur);
-                else Onomatopees.Afficher(tete, cri, Ui.Jaune, Onomatopees.Rouge, 1.1f, transform, coureur, auteur);
-                criJusqua = Time.time + 0.35f;
             }
             return true;
         }

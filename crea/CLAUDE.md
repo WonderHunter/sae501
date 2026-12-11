@@ -25,6 +25,7 @@ Notes de la discussion depuis la création des persos (novembre 2026). À lire a
   | un niveau | `niveaux/<niveau>/` |
   | les scripts partagés | `outils/` |
   | les visuels de promo (couverture…) | `promo/` |
+  | les onomatopées du jeu (planche) | `onomatopees/` |
 
   Ne jamais mélanger deux persos ou deux niveaux dans un même dossier.
 - Répondre en **français, ton décontracté**.
@@ -189,18 +190,23 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   - **`Choc()`** : la tête part dans le sens du coup, le corps s'écrase.
   - **`Frapper(prefixe, cible, touche)`** : la chaîne la plus proche (« Queue », « Tentacule », « BrasD ») prend de l'élan, s'étire comme un élastique jusqu'à la cible (jusqu'à 8 fois sa longueur), appelle `touche` au contact, puis revient en vibrant.
   - **Autres réglages** : `Etirer()` (anneau, réapparition), `Recul()` (tirs) ; `intensite` règle tout (0 = animations de Blender seules).
-- **`Scripts/Juice/Onomatopees.cs`** : `Onomatopees.Afficher(position, texte, fond, couleurTexte, taille, suit)` ou `Onomatopees.Coup(...)` (bulle jaune, mot rouge).
-  - La bulle en étoile est dessinée par code. Elle jaillit en dépassant sa taille, tremble, monte et s'efface en 0,95 s.
-  - Elle est dessinée sur chaque écran (écran partagé compris), plus grosse quand c'est près.
-- **Les mots** :
+- **Onomatopées, refaites le 2026-12-11** (demandé par l'utilisateur, avec 4 images de référence : mots de BD en 3D gonflés, très colorés, style jouet) :
+  - **une seule par lancement**, au moment où l'on appuie sur la compétence ou l'ulti (`Capacite.Utiliser` / `UtiliserUlti` → `Crier`) ; **plus rien** quand la capacité se termine (PFFFT !, TADAAA !, HOP ! retirés) ni quand quelqu'un est touché (PAF !, BOING !… retirés, avec le paramètre `cri` de `Frapper` / `Statut.Toucher`) ;
+  - **à côté du coureur et au-dessus**, jamais dessus (du côté où il y a de la place, elle reste dans la vue) et **plus petite** (`Onomatopees.Echelle` = 0,5 de l'image rendue en plein écran, 75 % de ça en écran partagé) ; elle suit le coureur, jaillit, tremblote comme de la gelée (écrasée / étirée) et s'efface en 1,15 s, avec une ombre portée indigo ; seul le joueur qui la lance la voit ;
+  - **ce sont des images rendues dans Blender** (`outils/onomatopees.py`, Cycles, fond transparent, environ 1 min 20) : lettres en Cooper Black gonflées et vernies, côtés plus foncés, gros contour indigo, posées de travers ; **nuage** festonné blanc pour la compétence, **pétard** à pointes en deux couches pour l'ulti, plus étoiles, gouttes ou traits de vitesse. Une image par perso et par bouton : `Assets/Plouf/Resources/Onomatopees/<perso>_capacite|_ulti.png` (`<perso>` = nom de la classe sans « Capacite » : globe, clown, pieuvre, crabe, blobfish, huitre), importées en sprites (mipmaps, 1024 au plus). Planche : `onomatopees/planche.png`. Pour changer un mot ou une couleur : `BULLES` dans le script, relancer, Unity réimporte tout seul ;
+  - **les mots** :
 
-  | Moment | Mots |
-  |---|---|
-  | Coups reçus | PAF !, BAF !, CLAC !, SCHLAK !, CRAC !, PIK !, PLOC !, TCHAK !, SPLASH !, SMACK !, OUILLE ! |
-  | Coup sur un coureur protégé | BOING ! (RATÉ ! sur la pieuvre invisible) |
-  | Actions | POUF !, PFFFT !, PIOU PIOU !, PSCHHHH !, ZING !, HOP !, MWAAAH !, BLOB !, CLAP !, PTOU PTOU !, TADAAA !, FIOUUU !, FLAP FLAP !, CLIC CLAC ? |
+    | Perso | Compétence | Ulti |
+    |---|---|---|
+    | Poisson-globe | POUF! | PIOU PIOU! |
+    | Poisson-clown | FIOUUU! | PSCHHHH! |
+    | Pieuvre | FLAP FLAP! | POUF! |
+    | Crabe | CLIC CLAC! | ZING! |
+    | Blobfish | BLOB! | MWAAAH! |
+    | Huître | CLAP! | PTOU PTOU! |
 
-  Les messages « AÏE ! » du HUD sont remplacés par ces bulles. **Chaque joueur ne voit que les siennes** : ses actions, ses coups et ceux qu'il reçoit, pas les bagarres entre adversaires (sinon il y a trop de choses à l'écran). **Pas de bulle pour les accélérations** (anneaux, cerceau) : demandé le 2026-11-20.
+  - pièges du rendu : le biseau des lettres pousse vers l'extérieur et bouchait les trous (on lisait « MWΛΛΛH ») : la courbe est rentrée d'autant (`offset`) ; le vernis reflète le ciel, qui est donc clair vers le haut de l'image et sombre face à la caméra (sinon les aplats sortent délavés) ; l'ombre posée par un « shadow catcher » prenait toute l'image, elle est faite dans le jeu.
+  - Avant (2026-11-20) : bulle en étoile dessinée par code, avec le mot en texte, sur le coureur, à chaque action et à chaque coup reçu (les messages « AÏE ! » du HUD avaient été remplacés par ces bulles). **Pas de bulle pour les accélérations** (anneaux, cerceau) : demandé le 2026-11-20.
 - **Dans Blender** (`animer.py`) :
   - les animations sont plus exagérées : anticipation, dépassement, gelée qui tremblote (`rebond()`), rebonds sur la selle et coups d'œil autour dans Rouler, poisson-globe qui se dégonfle en tournant ;
   - chaque œil a 2 os, `Oeil_G/D` (le blanc) et `Pupille_G/D`, que Unity fait cligner et regarder.
@@ -571,6 +577,7 @@ Tout se génère en ligne de commande avec **Blender 5.2** (moteur EEVEE). L'ex�
 | `page3d.py` | persos de la page « Personnages 3D » -> FBX du jeu, avec leurs animations (source : `persos/<perso>/*.glb`). Retire à la fin les **faces cachées** (jamais vues de l'extérieur sur une image sur 2 des 4 clips, 150 directions de vue) : −6 à −24 % selon le perso, image identique (vérifié au pixel près le 2026-12-10, sauf des liserés d'un pixel au bord des pupilles). L'allègement plus fort (2 400 à 7 500 triangles par perso) a été essayé et abandonné : yeux en étoile, carapace du crabe en pyramide, corps du globe effondré. ~3 min par perso |
 | `animer.py` | persos animés pour le jeu : squelette, pose sur le seabob, animations Rouler / Capacite / Ulti / Touche, FBX et projectiles ; `apercus` en 3e argument pour les images |
 | `planche_animations.ps1` | planche des animations d'un perso (`persos/<perso>/animations.png`) |
+| `onomatopees.py` | les onomatopées du jeu (une image par compétence et par ulti), rendues dans `Assets/Plouf/Resources/Onomatopees/` (voir « Le juice ») |
 | `couverture.py` | image de couverture (`promo/`) : `poser` fige chaque perso dans sa pose de jeu, `composer` monte et rend la scène (voir « Les visuels de promo ») |
 | `bandeau.ps1` | bandeau en diagonale dans le coin haut gauche d'une image (par défaut « EN DÉVELOPPEMENT » en rouge) |
 | `planche.ps1` | planche de présentation d'un perso ou du seabob |
