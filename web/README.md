@@ -5,7 +5,7 @@ Servi sur `https://gestion.sae501.lbalocchi.fr` (serveur Apache, Debian, 45.155.
 | Chemin | Rôle |
 |---|---|
 | `index.html` | le site de promo du jeu (une page, depuis le 2026-12-11 ; remplace la page d'attente, pas encore en ligne) : persos, circuits, commandes, classement en direct, où jouer. Contrastes WCAG AA vérifiés, HTML et CSS validés par le W3C |
-| `retours/` | formulaire d'avis des joueurs (on y arrive par le QR code de la borne) |
+| `retours/` | formulaire d'avis des joueurs (on y arrive par le QR code de la borne, donc surtout sur téléphone). Même DA que la page d'accueil depuis le 2026-12-11 (fond indigo, Fredoka et Nunito, portraits de `assets/promo/`), contrastes WCAG AA vérifiés |
 | `api/retours.php` | reçoit un avis, l'enregistre (SQLite) et prévient Discord |
 | `api/parties.php` | reçoit le résultat de chaque partie jouée sur la borne (envoyé par le jeu) |
 | `api/classement.php` | les 5 meilleurs scores (nom de 3 lettres et score), lus par la page d'accueil (lecture seule, publique, cache 60 s) |

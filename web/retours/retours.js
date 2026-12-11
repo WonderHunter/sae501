@@ -9,6 +9,7 @@
     "poisson-globe": "Poisson-globe", "poisson-clown": "Poisson-clown", "pieuvre": "Pieuvre",
     "blobfish": "Blobfish", "crabe": "Crabe", "huitre": "Huître",
   };
+  const ARTICLES = { "poisson-globe": "le ", "poisson-clown": "le ", "pieuvre": "la ", "blobfish": "le ", "crabe": "le ", "huitre": "l'" };
   const CIRCUITS = { "volcan-plouf": "Volcan Plouf", "tout-a-l-egout": "Tout à l'égout", "aquarium-englouti": "L'aquarium englouti", "recif-bonbon": "Récif Bonbon", "grand-plongeon": "Le grand plongeon" };
 
   const form = document.getElementById("formulaire");
@@ -36,7 +37,7 @@
   if (perso || circuit || place) {
     const morceaux = [];
     if (place) morceaux.push(`<b>${place === "1" ? "1er" : place + "e"}</b>`);
-    if (perso) morceaux.push(`avec le ${PERSOS[perso].toLowerCase()}`);
+    if (perso) morceaux.push(`avec ${ARTICLES[perso]}${PERSOS[perso].toLowerCase()}`);
     if (circuit) morceaux.push(`sur ${CIRCUITS[circuit]}`);
     if (temps) {
       const s = parseFloat(temps);
@@ -45,7 +46,7 @@
     document.getElementById("partie-texte").innerHTML = "Ta partie : " + morceaux.join(" ");
     if (perso) {
       const img = document.getElementById("partie-perso");
-      img.src = `../assets/persos/${perso}.webp`;
+      img.src = `../assets/promo/${perso}.webp`;
       img.alt = PERSOS[perso];
     } else {
       document.getElementById("partie-perso").remove();

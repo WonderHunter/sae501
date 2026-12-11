@@ -5,28 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ton avis · Bloub Bloub Racing</title>
   <meta name="description" content="Tu viens de jouer à Bloub Bloub Racing sur la borne ? Dis-nous ce que tu en as pensé en 30 secondes.">
-  <meta name="theme-color" content="#2379AE">
+  <meta name="theme-color" content="#1A0B4C">
   <meta name="robots" content="noindex">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='52' r='38' fill='%23FFE500' stroke='%231A0B4C' stroke-width='8'/><circle cx='38' cy='46' r='7' fill='%231A0B4C'/><circle cx='62' cy='46' r='7' fill='%231A0B4C'/><ellipse cx='50' cy='68' rx='9' ry='7' fill='%23FF6F91' stroke='%231A0B4C' stroke-width='4'/></svg>">
+  <link rel="icon" href="../assets/promo/poisson-globe.webp">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Nunito:wght@800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="retours.css">
 </head>
 <body>
-  <div class="bulles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
-
   <main class="page">
     <header class="entete">
-      <img class="couverture" src="../assets/couverture.webp" width="1200" height="675"
-           alt="Les six coureurs de Bloub Bloub Racing sur leurs scooters sous-marins, sous le logo du jeu">
+      <img class="mascotte" src="../assets/promo/poisson-globe.webp" width="773" height="800" alt="">
+      <p class="marque">BLOUB BLOUB<span>RACING</span></p>
       <h1 class="titre">Ton avis compte&nbsp;!</h1>
       <p class="sous-titre">Tu viens de jouer à <strong>Bloub Bloub Racing</strong>&nbsp;? Dis-nous tout, ça prend 30&nbsp;secondes.</p>
     </header>
 
     <!-- la partie qu'on vient de jouer (remplie depuis le QR code de la borne) -->
     <section class="partie" id="partie" hidden aria-label="Ta partie">
-      <img class="partie-perso" id="partie-perso" src="" alt="" width="64" height="64">
+      <img class="partie-perso" id="partie-perso" src="../assets/promo/poisson-globe.webp" alt="" width="64" height="64" loading="lazy">
       <p class="partie-texte" id="partie-texte"></p>
     </section>
 
@@ -77,12 +75,12 @@
       <fieldset class="carte">
         <legend class="question"><span class="num">2</span>Ton perso préféré</legend>
         <div class="persos" id="persos">
-          <label class="perso"><input type="radio" name="perso_prefere" value="poisson-globe"><img src="../assets/persos/poisson-globe.webp" alt="" width="128" height="128" loading="lazy"><span>Poisson-globe</span></label>
-          <label class="perso"><input type="radio" name="perso_prefere" value="poisson-clown"><img src="../assets/persos/poisson-clown.webp" alt="" width="128" height="128" loading="lazy"><span>Poisson-clown</span></label>
-          <label class="perso"><input type="radio" name="perso_prefere" value="pieuvre"><img src="../assets/persos/pieuvre.webp" alt="" width="128" height="128" loading="lazy"><span>Pieuvre</span></label>
-          <label class="perso"><input type="radio" name="perso_prefere" value="blobfish"><img src="../assets/persos/blobfish.webp" alt="" width="128" height="128" loading="lazy"><span>Blobfish</span></label>
-          <label class="perso"><input type="radio" name="perso_prefere" value="crabe"><img src="../assets/persos/crabe.webp" alt="" width="128" height="128" loading="lazy"><span>Crabe</span></label>
-          <label class="perso"><input type="radio" name="perso_prefere" value="huitre"><img src="../assets/persos/huitre.webp" alt="" width="128" height="128" loading="lazy"><span>Huître</span></label>
+          <label class="perso"><input type="radio" name="perso_prefere" value="poisson-globe"><img src="../assets/promo/poisson-globe.webp" alt="" width="128" height="128" loading="lazy"><span>Poisson-globe</span></label>
+          <label class="perso"><input type="radio" name="perso_prefere" value="poisson-clown"><img src="../assets/promo/poisson-clown.webp" alt="" width="128" height="128" loading="lazy"><span>Poisson-clown</span></label>
+          <label class="perso"><input type="radio" name="perso_prefere" value="pieuvre"><img src="../assets/promo/pieuvre.webp" alt="" width="128" height="128" loading="lazy"><span>Pieuvre</span></label>
+          <label class="perso"><input type="radio" name="perso_prefere" value="blobfish"><img src="../assets/promo/blobfish.webp" alt="" width="128" height="128" loading="lazy"><span>Blobfish</span></label>
+          <label class="perso"><input type="radio" name="perso_prefere" value="crabe"><img src="../assets/promo/crabe.webp" alt="" width="128" height="128" loading="lazy"><span>Crabe</span></label>
+          <label class="perso"><input type="radio" name="perso_prefere" value="huitre"><img src="../assets/promo/huitre.webp" alt="" width="128" height="128" loading="lazy"><span>Huître</span></label>
         </div>
       </fieldset>
 
