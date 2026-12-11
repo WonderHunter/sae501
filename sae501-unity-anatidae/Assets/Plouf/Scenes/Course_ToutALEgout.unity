@@ -372,7 +372,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 14b00f065de96904eb0502c4e6edfe36, type: 2}
+  - {fileID: 2100000, guid: a5e3be7c72d4e4c378b221758df4f664, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -7802,8 +7802,8 @@ MonoBehaviour:
   halo: 0.35
   seuil: 1.8
   genou: 0.6
-  saturation: 0.92
-  contraste: 0.93
+  saturation: 1
+  contraste: 1
   teinte: {r: 1, g: 1, b: 1, a: 1}
   vignette: 0.32
   antialiasing: 1
@@ -13166,7 +13166,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 14b00f065de96904eb0502c4e6edfe36, type: 2}
+  - {fileID: 2100000, guid: c0ab742576a254d5f8e3e9a42777f9d4, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -19985,7 +19985,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 14b00f065de96904eb0502c4e6edfe36, type: 2}
+  - {fileID: 2100000, guid: a5e3be7c72d4e4c378b221758df4f664, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -24886,7 +24886,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 14b00f065de96904eb0502c4e6edfe36, type: 2}
+  - {fileID: 2100000, guid: a5e3be7c72d4e4c378b221758df4f664, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -37846,6 +37846,10 @@ PrefabInstance:
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
       objectReference: {fileID: 2100000, guid: 0d1e741fac8163341be47461960c6a17, type: 2}
+    - target: {fileID: 2253335624655070062, guid: 2682d7b07d6776047ad4d60e157b3f23, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: 8eef0617a5ed84e92abcac8826b62b42, type: 2}
     - target: {fileID: 2372087064714377528, guid: 2682d7b07d6776047ad4d60e157b3f23, type: 3}
       propertyPath: m_CastShadows
       value: 2
@@ -50657,8 +50661,8 @@ MonoBehaviour:
   halo: 0.35
   seuil: 1.8
   genou: 0.6
-  saturation: 0.92
-  contraste: 0.93
+  saturation: 1
+  contraste: 1
   teinte: {r: 1, g: 1, b: 1, a: 1}
   vignette: 0.32
   antialiasing: 1
@@ -50891,7 +50895,7 @@ MonoBehaviour:
   absorptionBas: {r: 0.3, g: 0.1, b: 0.2, a: 1}
   absorptionHaut: {r: 0.26, g: 0.075, b: 0.03, a: 1}
   separation: 8
-  lumiereAssagie: 0.7
+  lumiereAssagie: 0.5
   plancher: 0.15
 --- !u!4 &1360492844
 Transform:
@@ -51046,7 +51050,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 14b00f065de96904eb0502c4e6edfe36, type: 2}
+  - {fileID: 2100000, guid: c0ab742576a254d5f8e3e9a42777f9d4, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -56194,7 +56198,7 @@ ParticleSystemRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 14b00f065de96904eb0502c4e6edfe36, type: 2}
+  - {fileID: 2100000, guid: c0ab742576a254d5f8e3e9a42777f9d4, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

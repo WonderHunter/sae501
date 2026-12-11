@@ -177,7 +177,7 @@ namespace Plouf
             foreach (var c in coureurs) c.Seabob.Bloque = true;
             Perle.ToutesRemettre();
             Chrono = 0f;
-            Decompte = 3.99f;
+            Decompte = 3f;   // 3, 2, 1, PLOUF ! (3,99 affichait un « 4 » pendant la première seconde)
             Etat = EtatCourse.Decompte;
             menus.Cacher();
             Ecrans(NbJoueurs);

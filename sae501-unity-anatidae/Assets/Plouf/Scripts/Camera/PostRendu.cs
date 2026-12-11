@@ -16,8 +16,8 @@ namespace Plouf
         [Tooltip("Force du halo")] [Range(0f, 2f)] public float halo = 0.35f;
         [Tooltip("Luminosité (après exposition) à partir de laquelle ça brille")] public float seuil = 1.8f;
         [Range(0.01f, 1f)] public float genou = 0.6f;
-        [Range(0f, 2f)] public float saturation = 0.92f;
-        [Range(0.5f, 1.5f)] public float contraste = 0.93f;
+        [Range(0f, 2f)] public float saturation = 1f;
+        [Range(0.5f, 1.5f)] public float contraste = 1f;
         public Color teinte = Color.white;
         [Range(0f, 1f)] public float vignette = 0.32f;
         public bool antialiasing = true;

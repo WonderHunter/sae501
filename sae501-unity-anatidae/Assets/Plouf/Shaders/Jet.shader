@@ -141,6 +141,10 @@ Shader "Plouf/Jet"
                 }
                 // fondu : sous la surface de l'eau où elle plonge, et aux bords
                 half fondu = i.donnees.y;
+                // la caméra traverse la gerbe (on y plonge, on en sort porté par l'eau) : elle s'efface devant l'objectif,
+                // sinon nappe et traînées couvrent tout l'écran. De l'intérieur, plus tôt : on voit à travers jusqu'au jet
+                float prof = dot(i.monde - _WorldSpaceCameraPos, -UNITY_MATRIX_V[2].xyz);
+                fondu *= face < 0 ? saturate((prof - 4) / 8) : saturate((prof - 1.5) / 3);
                 col *= fondu;
                 half3 brume = unity_FogColor.rgb * col.a;
                 UNITY_APPLY_FOG_COLOR(i.fogCoord, col.rgb, brume);

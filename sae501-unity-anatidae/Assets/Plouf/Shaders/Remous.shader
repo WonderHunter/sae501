@@ -46,6 +46,7 @@ Shader "Plouf/Remous"
                 half4 couleur : COLOR;
                 float2 p : TEXCOORD0;
                 float2 flux : TEXCOORD1;
+                float prof : TEXCOORD3;
                 UNITY_FOG_COORDS(2)
             };
 
@@ -56,6 +57,7 @@ Shader "Plouf/Remous"
                 o.pos = mul(UNITY_MATRIX_VP, monde);
                 o.p = monde.xz / _Echelle;
                 o.flux = v.flux * _Periode / _Echelle;
+                o.prof = dot(monde.xyz - _WorldSpaceCameraPos, -UNITY_MATRIX_V[2].xyz);
                 half3 lieu = PloufAssagir(max(ShadeSH9(half4(0, 1, 0, 1)), 0));
                 lieu = lerp(dot(lieu, half3(0.3, 0.55, 0.15)).xxx, lieu, 0.45);
                 o.couleur = half4(GammaToLinearSpace(v.color.rgb) * lieu * _Lumiere, v.color.a);
@@ -73,7 +75,8 @@ Shader "Plouf/Remous"
                 half bo = lerp(g1, g2, abs(1 - 2 * ph1));
                 half force = i.couleur.a;
                 half ecume = smoothstep(1 - force, 1.25 - force * 0.9, bo * 0.8 + force * 0.4);
-                half a = ecume * _Opacite;
+                // la caméra arrive dessus en sortant d'une gerbe : l'écume s'efface devant l'objectif
+                half a = ecume * _Opacite * saturate((i.prof - 1.5) / 3);
                 half4 col = half4(i.couleur.rgb * a, a);
                 half3 brume = unity_FogColor.rgb * col.a;
                 UNITY_APPLY_FOG_COLOR(i.fogCoord, col.rgb, brume);

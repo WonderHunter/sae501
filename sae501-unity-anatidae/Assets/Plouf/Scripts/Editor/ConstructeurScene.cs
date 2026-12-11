@@ -158,6 +158,9 @@ namespace Plouf.Editeur
                 matDecorFondu = ConstructeurEclairage.MateriauDecor("DecorFondu", true);
                 matEauEgout = ConstructeurEclairage.MateriauEau("EauEgoutVive", new Color(0.4f, 0.8f, 0.62f, 0.7f), 0.35f, 10f);
                 matEauCuvette = ConstructeurEclairage.MateriauEau("EauCuvetteVive", new Color(0.62f, 0.95f, 1f, 0.55f), 0.32f, 7f);
+                // en vue rasante, l'eau reflétait la salle de bain blanche presque telle quelle : cuvette délavée
+                matEauCuvette.SetFloat("_MaxReflet", 0.5f);
+                matEauCuvette.SetFloat("_TeinteReflet", 0.65f);
                 // particules éclairées par les sondes (une bulle n'est plus blanche fluo dans un tuyau sombre)
                 matParticules = Materiau("ParticulesEclairees", "Plouf/Particules", null);
                 // coureurs éclairés par les sondes de lumière (lumière principale, liseré, reflets) : voir Coureur.shader

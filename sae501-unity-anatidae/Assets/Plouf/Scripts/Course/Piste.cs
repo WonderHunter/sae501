@@ -251,7 +251,7 @@ namespace Plouf
         /// <summary>Hauteur de l'eau là où est p (à l'avancement s). Dans un tuyau plein, l'eau va jusqu'en haut, mais seulement
         /// dans le tuyau : par-dessus ou à côté, c'est l'eau libre la plus proche. Dans la gerbe d'une bouche, l'eau monte
         /// jusqu'en haut du jet, mais seulement dans le jet : à côté, c'est l'eau plate (sinon on nage dans le vide).</summary>
-        public float Surface(float s, Vector3 p)
+        public float Surface(float s, Vector3 p, bool avecJets = true)
         {
             float eau = Surface(s);
             var tuyau = Donnees.tuyau;
@@ -262,7 +262,7 @@ namespace Plouf
                 e -= t * Vector3.Dot(e, t);
                 if (e.sqrMagnitude > (tuyau.rayon + 1.5f) * (tuyau.rayon + 1.5f)) eau = eauDehors[Indice(s, eauDehors.Length)];
             }
-            if (jetsPrets != null)
+            if (avecJets && jetsPrets != null)
                 foreach (var j in jetsPrets) eau = Mathf.Max(eau, HautDuJet(j, p));
             return eau;
         }

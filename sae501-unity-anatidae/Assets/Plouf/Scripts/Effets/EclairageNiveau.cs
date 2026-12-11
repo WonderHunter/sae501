@@ -13,7 +13,7 @@ namespace Plouf
         [Tooltip("Absorption par mètre d'eau (r, g, b) au-dessus")] public Color absorptionHaut = new Color(0.28f, 0.08f, 0.03f);
         [Tooltip("Hauteur (y) qui sépare les deux eaux")] public float separation = 8f;
         [Tooltip("Lumière cuite ramenée vers le blanc (0 : telle quelle) : elle prend la couleur des murs sur lesquels elle rebondit")]
-        [Range(0f, 1f)] public float lumiereAssagie = 0.7f;
+        [Range(0f, 1f)] public float lumiereAssagie = 0.5f;
         [Tooltip("Lumière ajoutée dans le noir : ombres moins dures")] [Range(0f, 0.5f)] public float plancher = 0.15f;
 
         static readonly int idBas = Shader.PropertyToID("_PloufAbsorptionBas");

@@ -33,9 +33,9 @@ Material:
     - _Force: 0.32
     - _Lisse: 0.93
     - _Lumiere: 1
-    - _MaxReflet: 0.75
+    - _MaxReflet: 0.5
     - _Reflet: 1
-    - _TeinteReflet: 0.35
+    - _TeinteReflet: 0.65
     - _Vitesse: 1
     m_Colors:
     - _Dessous: {r: 0.62, g: 0.95, b: 1, a: 0.55}
