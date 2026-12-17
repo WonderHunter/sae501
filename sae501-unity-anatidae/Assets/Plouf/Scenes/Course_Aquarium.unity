@@ -4896,8 +4896,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Plouf.CameraPoursuite
   cible: {fileID: 0}
-  distance: 7
-  hauteur: 2.6
+  distance: 8
+  hauteur: 4.2
   regardDevant: 6
   souplesse: 6
   champ: 62
@@ -21512,8 +21512,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Plouf.CameraPoursuite
   cible: {fileID: 0}
-  distance: 7
-  hauteur: 2.6
+  distance: 8
+  hauteur: 4.2
   regardDevant: 6
   souplesse: 6
   champ: 62

@@ -47,8 +47,10 @@ namespace Plouf
                 if (soleil != null) soleil.color = soleilAir;
                 return;
             }
-            float niveau = Niveau(camera, out var milieu);
+            float niveau = Niveau(camera, out var milieu, out float plat);
             bool dessous = camera.transform.position.y < niveau;
+            // sous l'eau seulement parce qu'elle traverse une gerbe : brume légère, sinon voile laiteux d'une demi-seconde
+            bool dansJet = dessous && camera.transform.position.y >= plat;
             bool brume = dessous;
             var couleur = brouillardEau;
             float densite = densiteEau;
@@ -58,7 +60,7 @@ namespace Plouf
                 if (dessous)
                 {
                     couleur = Couleur(milieu.eau, brouillardEau);
-                    densite = milieu.densite;
+                    densite = milieu.densite * (dansJet ? 0.25f : 1f);
                 }
                 else if (milieu.densite_air > 0f)
                 {
@@ -86,7 +88,7 @@ namespace Plouf
                 if (c == null || c.Camera == null) continue;
                 var cam = c.Camera;
                 if (!particules.TryGetValue(cam, out var ps) || ps == null) particules[cam] = ps = Neige(cam.transform);
-                bool dessous = cam.isActiveAndEnabled && cam.transform.position.y < Niveau(cam, out _) - 0.5f;
+                bool dessous = cam.isActiveAndEnabled && cam.transform.position.y < Niveau(cam, out _, out _) - 0.5f;
                 var em = ps.emission;
                 em.rateOverTime = dessous ? 70f * Qualite.Particules : 0f;
             }
@@ -96,9 +98,11 @@ namespace Plouf
         readonly Dictionary<string, Color> couleurs = new Dictionary<string, Color>();
 
         /// <summary>Hauteur de l'eau là où est la caméra et brume du milieu (lus à l'avancement de la caméra elle-même).</summary>
-        float Niveau(Camera camera, out AmbianceDonnees milieu)
+        // plat : la même eau sans les gerbes
+        float Niveau(Camera camera, out AmbianceDonnees milieu, out float plat)
         {
             milieu = null;
+            plat = Seabob.NiveauMer;
             var piste = Piste.Instance;
             if (piste == null || piste.Donnees == null) return Seabob.NiveauMer;
             if (!poursuites.TryGetValue(camera, out var poursuite))
@@ -106,6 +110,7 @@ namespace Plouf
             if (poursuite == null || poursuite.Coureur == null) return Seabob.NiveauMer;
             float s = poursuite.AMesure ? poursuite.SCamera : poursuite.Coureur.S - 4f;
             milieu = piste.Ambiance(s);
+            plat = piste.Surface(s, camera.transform.position, false);
             return piste.Surface(s, camera.transform.position);
         }
 

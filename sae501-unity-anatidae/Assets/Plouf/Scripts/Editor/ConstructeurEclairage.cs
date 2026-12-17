@@ -166,6 +166,7 @@ namespace Plouf.Editeur
                           || nom == "Poissons" || nom == "Meduses" || EstEnseigne(nom);
             bool proche = nom.StartsWith("Cerceau") || nom == "Panneau" || nom.StartsWith("Bouees") || nom.StartsWith("Anneaux");
             rendu.sharedMaterial = proche ? decorFondu : decor;
+            if (nom == "Ligne de depart") Damier(rendu.GetComponent<MeshFilter>());
             rendu.receiveShadows = false;
             rendu.reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
             rendu.lightProbeUsage = LightProbeUsage.BlendProbes;
@@ -209,6 +210,67 @@ namespace Plouf.Editeur
             rendu.receiveShadows = false;
             rendu.lightProbeUsage = LightProbeUsage.BlendProbes;
             rendu.reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
+        }
+
+        /// <summary>
+        /// Damier de la ligne de départ. Dans Blender c'est un seul quadrilatère avec une texture en damier, mais l'export cuit
+        /// les couleurs dans les 4 sommets : le damier disparaissait et il restait une bande toute blanche sur l'eau, qui
+        /// éblouissait au passage. On le redécoupe en cases (couleurs par case, coordonnées et lightmap interpolées depuis
+        /// les 4 coins : pas besoin de recuire). Sans effet si le maillage n'est pas un quadrilatère.
+        /// </summary>
+        public static void Damier(MeshFilter filtre)
+        {
+            var q = filtre != null ? filtre.sharedMesh : null;
+            if (q == null || q.vertexCount != 4) return;
+            var pos = q.vertices;
+            var nor = q.normals;
+            var uv = new List<Vector2>[3];
+            for (int k = 0; k < 3; k++)
+            {
+                uv[k] = new List<Vector2>();
+                q.GetUVs(k, uv[k]);
+            }
+            // 0-1 : en travers du canal, 1-2 : dans le sens de la course (les 4 coins se suivent)
+            float travers = Vector3.Distance(pos[0], pos[1]), long_ = Vector3.Distance(pos[1], pos[2]);
+            bool inverse = travers < long_;
+            int nl = 3, nt = Mathf.Max(1, Mathf.RoundToInt(Mathf.Max(travers, long_) / (Mathf.Min(travers, long_) / nl)));
+            int na = inverse ? nl : nt, nb = inverse ? nt : nl;
+            var clair = new Color(0.93f, 0.93f, 0.96f, 0f);
+            var fonce = new Color(0.102f, 0.043f, 0.298f, 0f);   // 1A0B4C
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            var c = new List<Color>();
+            var u = new[] { new List<Vector2>(), new List<Vector2>(), new List<Vector2>() };
+            var tri = new List<int>();
+            Vector3 P(Vector3[] t, float a, float b) => Vector3.Lerp(Vector3.Lerp(t[0], t[1], a), Vector3.Lerp(t[3], t[2], a), b);
+            Vector2 U(List<Vector2> t, float a, float b) => t.Count < 4 ? Vector2.zero : Vector2.Lerp(Vector2.Lerp(t[0], t[1], a), Vector2.Lerp(t[3], t[2], a), b);
+            for (int i = 0; i < na; i++)
+                for (int j = 0; j < nb; j++)
+                {
+                    int b0 = v.Count;
+                    var coul = (i + j) % 2 == 0 ? clair : fonce;
+                    foreach (var (a, b) in new[] { (i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1) })
+                    {
+                        float fa = (float)a / na, fb = (float)b / nb;
+                        v.Add(P(pos, fa, fb));
+                        n.Add(nor.Length == 4 ? P(nor, fa, fb).normalized : Vector3.up);
+                        c.Add(coul);
+                        for (int k = 0; k < 3; k++) u[k].Add(U(uv[k], fa, fb));
+                    }
+                    // même sens de rotation que le quadrilatère d'origine
+                    var t0 = q.triangles;
+                    bool direct = Vector3.Dot(Vector3.Cross(pos[t0[1]] - pos[t0[0]], pos[t0[2]] - pos[t0[0]]), Vector3.Cross(pos[1] - pos[0], pos[3] - pos[0])) > 0;
+                    if (direct) tri.AddRange(new[] { b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3 });
+                    else tri.AddRange(new[] { b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2 });
+                }
+            var m = new Mesh { name = "Ligne de depart damier" };
+            m.SetVertices(v);
+            m.SetNormals(n);
+            m.SetColors(c);
+            for (int k = 0; k < 3; k++) if (uv[k].Count == 4) m.SetUVs(k, u[k]);
+            m.SetTriangles(tri, 0);
+            m.RecalculateBounds();
+            filtre.sharedMesh = SauverMaillage(m);
         }
 
         /// <summary>Soleil, lampes, sondes de lumière le long de la piste, sondes de reflets, réglages de la cuisson.</summary>
@@ -487,7 +549,9 @@ namespace Plouf.Editeur
             Etirer(embruns, 0.07f);
             Plan(embruns, eau);
 
-            var bouillon = Particules($"Bouillon {j.nom}", groupe, Vector3.zero, Quaternion.identity, particules);
+            // grosses particules (bouillon jusqu'à 8 m, brume jusqu'à 18 m) : effacées plus loin de la caméra, sinon une
+            // seule couvre l'écran quand on traverse la gerbe (voile laiteux à la sortie du bec)
+            var bouillon = Particules($"Bouillon {j.nom}", groupe, Vector3.zero, Quaternion.identity, Variante(particules, "ParticulesBouillon", 3f));
             Emettre(bouillon, ligne, 70f, 160);
             main = bouillon.main;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.9f, 1.5f);
@@ -497,7 +561,7 @@ namespace Plouf.Editeur
             Vitesse(bouillon, 1.5f, 0.5f, 2.5f);
             Grossir(bouillon, 0.6f, 1.6f);
 
-            var brume = Particules($"Brume {j.nom}", groupe, Vector3.zero, Quaternion.identity, particules);
+            var brume = Particules($"Brume {j.nom}", groupe, Vector3.zero, Quaternion.identity, Variante(particules, "ParticulesBrume", 5f));
             Emettre(brume, ligne, 10f, 50);
             main = brume.main;
             main.startLifetime = new ParticleSystem.MinMaxCurve(2.5f, 3.5f);
@@ -731,6 +795,22 @@ namespace Plouf.Editeur
             main.startRotation = 0f;
         }
 
+        /// <summary>Copie du matériau des particules qui s'efface à une autre distance de la caméra (_Proche).</summary>
+        public static Material Variante(Material modele, string nom, float proche)
+        {
+            string chemin = $"{Racine}/Materiaux/{nom}.mat";
+            var m = Charger<Material>(chemin);
+            if (m == null)
+            {
+                m = new Material(modele);
+                AssetDatabase.CreateAsset(m, chemin);
+            }
+            m.CopyPropertiesFromMaterial(modele);
+            m.SetFloat("_Proche", proche);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
         static ParticleSystem Particules(string nom, Transform parent, Vector3 position, Quaternion rotation, Material materiau)
         {
             var go = new GameObject(nom);
@@ -780,7 +860,9 @@ namespace Plouf.Editeur
         {
             Lightmapping.bakeCompleted -= Fini;
             var scene = EditorSceneManager.GetActiveScene();
-            if (scene.path == sceneEnCuisson) EditorSceneManager.SaveScene(scene);
+            if (scene.path != sceneEnCuisson) return;
+            RebondSondes.Ajouter();   // la cuisson ne met que la lumière directe dans les sondes
+            EditorSceneManager.SaveScene(scene);
             Debug.Log($"Plouf : éclairage cuit ({sceneEnCuisson}), {LightmapSettings.lightmaps.Length} lightmap(s)");
         }
 

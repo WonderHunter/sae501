@@ -241,8 +241,10 @@ Shader "Plouf/Decor"
                 half3 col = albedo * (1 - metal) * lum * ao + spec + albedo * (i.couleur.a * _Emission);
 
                 #ifdef FONDU_PROCHE
-                    float loin = distance(i.monde.xyz, _WorldSpaceCameraPos);
-                    clip(saturate((loin - _Proche) / _Proche) - PloufTrame(i.pos.xy));
+                    // profondeur devant la caméra, pas distance : un anneau (rayon 4,4 m) qu'on traverse restait
+                    // tout le passage dans la bande du fondu, en pointillés ; là il s'efface en 4 images
+                    float loin = dot(i.monde.xyz - _WorldSpaceCameraPos, -UNITY_MATRIX_V[2].xyz);
+                    clip(saturate((loin - _Proche * 0.5) / (_Proche * 0.5)) - PloufTrame(i.pos.xy));
                 #endif
                 if (_TrouRayon > 0)
                     clip(0.5 - DansTrou(i.monde.xyz, _TrouA0.xyz, _TrouB0.xyz) - DansTrou(i.monde.xyz, _TrouA1.xyz, _TrouB1.xyz));
@@ -450,8 +452,8 @@ Shader "Plouf/Decor"
                 half3 col = albedo * lum + albedo * (i.couleur.a * _Emission);
 
                 #ifdef FONDU_PROCHE
-                    float loin = distance(i.monde.xyz, _WorldSpaceCameraPos);
-                    clip(saturate((loin - _Proche) / _Proche) - PloufTrame(i.pos.xy));
+                    float loin = dot(i.monde.xyz - _WorldSpaceCameraPos, -UNITY_MATRIX_V[2].xyz);   // comme la version complète
+                    clip(saturate((loin - _Proche * 0.5) / (_Proche * 0.5)) - PloufTrame(i.pos.xy));
                 #endif
                 if (_TrouRayon > 0)
                     clip(0.5 - DansTrou(i.monde.xyz, _TrouA0.xyz, _TrouB0.xyz) - DansTrou(i.monde.xyz, _TrouA1.xyz, _TrouB1.xyz));

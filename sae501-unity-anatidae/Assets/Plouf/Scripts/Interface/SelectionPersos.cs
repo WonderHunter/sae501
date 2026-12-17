@@ -33,6 +33,12 @@ namespace Plouf
         // place prise par chaque perso (centre dans le repère du support, rayon), mesurée une fois sur ses animations
         readonly Dictionary<(int, bool), (Vector3 centre, float rayon)> encombrements = new Dictionary<(int, bool), (Vector3, float)>();
         float ouvertA, toutPretA = -1f;
+        // à deux : les blocs « TON ÉCRAN » sur leur propre canevas, pour rester affichés et fondre sur la course
+        const float AttenteDeux = 2.8f, Fondu = 0.8f;
+        Canvas canevasMoities;
+        RectTransform ecranMoities;
+        CanvasGroup groupeMoities;
+        float fermeA = -1f;
 
         class Carte
         {
@@ -49,7 +55,8 @@ namespace Plouf
             public bool present, valide;
             public int choix, montre = -1;
             public float axeH, axeV, pop;
-            public RectTransform panneau, tampon;
+            public RectTransform panneau, tampon, moitie;
+            public CanvasGroup groupeMoitie;
             public RawImage image;
             public RenderTexture rt;
             public Camera camera;
@@ -74,6 +81,10 @@ namespace Plouf
             ouvertA = Time.time;
             toutPretA = -1f;
             racine.gameObject.SetActive(true);
+            fermeA = -1f;
+            groupeMoities.alpha = 1f;
+            canevasMoities.gameObject.SetActive(true);
+            foreach (var J in joueurs) J.moitie.gameObject.SetActive(false);
             joueurs[0].present = true;
             joueurs[1].present = choixJ2 >= 0;
             joueurs[0].choix = Mathf.Clamp(choixJ1, 0, cartes.Length - 1);
@@ -97,9 +108,12 @@ namespace Plouf
             if (!Ouvert) return;
             Ouvert = false;
             racine.gameObject.SetActive(false);
+            // départ à deux : les blocs restent et fondent sur l'écran partagé (même disposition), sinon on les cache
+            fermeA = joueurs[1].present && toutPretA >= 0f ? Time.time : -1f;
+            if (fermeA < 0f) canevasMoities.gameObject.SetActive(false);
             foreach (var J in joueurs)
             {
-                J.camera.enabled = false;
+                J.camera.enabled = false;   // la texture de l'aperçu garde sa dernière image pendant le fondu
                 if (J.support != null) Destroy(J.support.gameObject);
                 J.support = null;
                 J.montre = -1;
@@ -214,10 +228,33 @@ namespace Plouf
             }
 
             nbTextesBas = 2;   // les deux lignes d'aide ci-dessous restent les derniers enfants de l'écran
-            Ui.Texte(ecran, "Stick : choisir   ·   B1 ou START : valider   ·   B2 : retour   ·   START J2 : jouer à deux",
+            Ui.Texte(ecran, "Stick : choisir   ·   B5 / B6 : essayer   ·   B1 ou START : valider   ·   B2 : retour   ·   START J2 : jouer à deux",
                 30, Ui.CyanClair, new Vector2(0.5f, 0f), new Vector2(0, 52), new Vector2(1800, 50), contour: 0f);
             Ui.Texte(ecran, "Clavier   J1 : ZQSD, F ou X valider, G retour   ·   J2 : flèches, pavé 1 ou 0 valider, pavé 2 retour",
                 24, Ui.Alpha(Color.white, 0.7f), new Vector2(0.5f, 0f), new Vector2(0, 16), new Vector2(1800, 40), contour: 0f);
+
+            // à deux, quand tout le monde est prêt : chaque panneau grandit jusqu'à la moitié d'écran du joueur en course
+            // (J1 en haut, J2 en bas, comme dans Course.Ecrans), pour savoir où regarder avant le départ
+            canevasMoities = Ui.Canevas("Écrans des joueurs", transform, 7);
+            groupeMoities = canevasMoities.gameObject.AddComponent<CanvasGroup>();
+            groupeMoities.blocksRaycasts = false;
+            ecranMoities = Ui.Rect("Ecran", canevasMoities.transform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920, 1080));
+            for (int j = 0; j < 2; j++)
+            {
+                var m = Ui.Panneau(ecranMoities,new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1920, 540), Ui.Alpha(Ui.Indigo, 0.95f));
+                var bord = m.gameObject.AddComponent<Outline>();
+                bord.effectColor = CouleurJoueur[j];
+                bord.effectDistance = new Vector2(10, -10);
+                var apercu = Ui.Rect("Aperçu", m.transform, new Vector2(0.5f, 0.5f), new Vector2(-380, 0), new Vector2(520, 520)).gameObject.AddComponent<RawImage>();
+                apercu.texture = joueurs[j].rt;
+                apercu.raycastTarget = false;
+                Ui.Texte(m.transform, j == 0 ? "J1" : "J2", 220, CouleurJoueur[j], new Vector2(0.5f, 0.5f), new Vector2(330, 60), new Vector2(700, 260), contour: 0.35f);
+                Ui.Texte(m.transform, j == 0 ? "TON ÉCRAN : EN HAUT" : "TON ÉCRAN : EN BAS", 56, Color.white, new Vector2(0.5f, 0.5f), new Vector2(330, -120), new Vector2(900, 80), contour: 0.3f);
+                joueurs[j].moitie = m.rectTransform;
+                joueurs[j].groupeMoitie = m.gameObject.AddComponent<CanvasGroup>();
+                m.gameObject.SetActive(false);
+            }
+            canevasMoities.gameObject.SetActive(false);
             racine.gameObject.SetActive(false);
         }
 
@@ -374,6 +411,7 @@ namespace Plouf
         // -----------------------------------------------------------------
         void Update()
         {
+            Fondre();
             if (!Ouvert) return;
             bool attente = Time.time - ouvertA < 0.35f || Anatidae.HighscoreManager.IsHighscoreInputScreenShown;
             for (int j = 0; j < 2; j++)
@@ -391,6 +429,9 @@ namespace Plouf
                 if (Input.GetButtonDown(P[j] + "B1") || Input.GetButtonDown(P[j] + "Start")) Valider(j);
                 else if (Input.GetButtonDown(P[j] + "B2")) Annuler(j);
                 if (!Ouvert) return;
+                // essayer la capacité et l'ulti sur l'aperçu, comme en course
+                if (Input.GetButtonDown(P[j] + "B5")) Montrer(J, "Capacite");
+                else if (Input.GetButtonDown(P[j] + "B6")) Montrer(J, "Ulti");
             }
 
             // tout le monde est prêt : on plonge
@@ -398,7 +439,7 @@ namespace Plouf
             foreach (var J in joueurs) if (J.present && !J.valide) prets = false;
             if (!prets) toutPretA = -1f;
             else if (toutPretA < 0f) toutPretA = Time.time;
-            else if (Time.time - toutPretA > 1.1f)
+            else if (Time.time - toutPretA > (joueurs[1].present ? AttenteDeux : 1.1f))
             {
                 int j1 = joueurs[0].choix, j2 = joueurs[1].present ? joueurs[1].choix : -1;
                 Fermer();
@@ -406,6 +447,22 @@ namespace Plouf
                 return;
             }
             Animer();
+        }
+
+        /// <summary>Après le départ à deux : les blocs s'effacent sur l'écran partagé de la course, déjà disposé pareil,
+        /// et grossissent un peu, comme si on plongeait dedans.</summary>
+        void Fondre()
+        {
+            if (fermeA < 0f) return;
+            float t = Mathf.Clamp01((Time.time - fermeA) / Fondu);
+            float e = t * t * (3f - 2f * t);
+            groupeMoities.alpha = 1f - e;
+            ecranMoities.localScale = ecran.localScale * (1f + 0.08f * e);
+            if (t >= 1f)
+            {
+                canevasMoities.gameObject.SetActive(false);
+                fermeA = -1f;
+            }
         }
 
         static int Front(string axe, ref float precedent)
@@ -442,6 +499,12 @@ namespace Plouf
             J.pop = 1f;
             if (J.animateur != null) J.animateur.CrossFadeInFixedTime("Ulti", 0.06f, 0, 0f);
             if (J.gelee != null) J.gelee.Etirer(0.8f);
+        }
+
+        static void Montrer(Joueur J, string etat)
+        {
+            if (J.animateur != null) J.animateur.CrossFadeInFixedTime(etat, 0.06f, 0, 0f);
+            if (J.gelee != null) J.gelee.Etirer(0.6f);
         }
 
         void Annuler(int j)
@@ -548,6 +611,20 @@ namespace Plouf
 
                 J.tampon.gameObject.SetActive(J.valide);
                 if (J.valide) J.tampon.localScale = Vector3.one * (1f + 0.6f * J.pop * Mathf.Cos((1f - J.pop) * 16f));
+            }
+
+            // à deux, tous prêts : après le tampon PRÊT, chaque bloc sort de son panneau et glisse jusqu'à sa moitié
+            // d'écran (0,45 → 1,45 s), y reste jusqu'au départ (AttenteDeux), puis fond sur la course (Fondre)
+            ecranMoities.localScale = ecran.localScale;
+            float t = toutPretA >= 0f && joueurs[1].present ? Mathf.InverseLerp(0.45f, 1.45f, Time.time - toutPretA) : 0f;
+            float e = t * t * t * (t * (6f * t - 15f) + 10f);   // départ et arrivée en douceur (smootherstep)
+            for (int j = 0; j < 2; j++)
+            {
+                var m = joueurs[j].moitie;
+                m.gameObject.SetActive(t > 0f);
+                joueurs[j].groupeMoitie.alpha = Mathf.Clamp01(t * 4f);   // apparaît au lieu de surgir
+                m.anchoredPosition = Vector2.Lerp(new Vector2(j == 0 ? -695f : 695f, -22f), new Vector2(0f, j == 0 ? 270f : -270f), e);
+                m.localScale = Vector3.one * Mathf.Lerp(510f / 1920f, 1f, e);   // part de la largeur du panneau
             }
         }
     }
