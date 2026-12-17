@@ -93,6 +93,7 @@ namespace Plouf
         {
             Etat = EtatCourse.Titre;
             NbJoueurs = 0;
+            Musique.Jouer(Musique.MorceauMenu);   // le titre et la sélection : même morceau, qui continue d'un circuit à l'autre
             // réglages de l'admin : ceux qu'on a déjà, et on redemande s'ils datent de plus d'une minute
             Reglages.Appliquer(this);
             Reglages.Charger(60f);
@@ -178,6 +179,7 @@ namespace Plouf
             Perle.ToutesRemettre();
             Chrono = 0f;
             Decompte = 3f;   // 3, 2, 1, PLOUF ! (3,99 affichait un « 4 » pendant la première seconde)
+            Musique.Jouer(Musique.MorceauCourse);   // fondu croisé pendant le décompte : la musique de course est là au « PLOUF ! »
             Etat = EtatCourse.Decompte;
             menus.Cacher();
             Ecrans(NbJoueurs);
