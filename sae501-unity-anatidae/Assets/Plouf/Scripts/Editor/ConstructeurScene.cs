@@ -208,6 +208,7 @@ namespace Plouf.Editeur
                 if (nageur)
                 {
                     rendu.gameObject.AddComponent<Nageur>();
+                    if (d.Eclaire) ConstructeurEclairage.PreparerNageur(rendu, matDecor);
                     continue;
                 }
                 if (eau)
@@ -220,6 +221,7 @@ namespace Plouf.Editeur
                 if (d.Eclaire)
                 {
                     ConstructeurEclairage.PreparerDecor(rendu, nom, matDecor, matDecorFondu);
+                    if (sol) rendu.gameObject.AddComponent<MeshCollider>();   // le sable de l'aquarium
                     continue;
                 }
                 if (nom != "Tourbillon") GameObjectUtility.SetStaticEditorFlags(rendu.gameObject, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic);

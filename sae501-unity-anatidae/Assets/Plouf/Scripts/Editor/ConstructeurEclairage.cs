@@ -47,7 +47,8 @@ namespace Plouf.Editeur
             ReglerTextures();
         }
 
-        /// <summary>Atlas des matières (4 x 4 cases) lus comme des tableaux de textures (une case = une tranche).</summary>
+        /// <summary>Atlas des matières (4 colonnes de cases carrées, autant de rangées qu'il faut : outils/textures.py) lus
+        /// comme des tableaux de textures (une case = une tranche).</summary>
         public static void ReglerTextures()
         {
             foreach (var nom in new[] { "Matieres_Couleur", "Matieres_Relief", "Caustiques", "Vagues", "Ecume" })
@@ -58,7 +59,13 @@ namespace Plouf.Editeur
                 var r = new TextureImporterSettings();
                 imp.ReadTextureSettings(r);
                 r.textureShape = tableau ? TextureImporterShape.Texture2DArray : TextureImporterShape.Texture2D;
-                r.flipbookRows = tableau ? 4 : 1;
+                int rangees = 1;
+                if (tableau)
+                {
+                    imp.GetSourceTextureWidthAndHeight(out int largeur, out int hauteur);
+                    rangees = Mathf.Max(1, Mathf.RoundToInt(hauteur / (largeur / 4f)));
+                }
+                r.flipbookRows = rangees;
                 r.flipbookColumns = tableau ? 4 : 1;
                 r.sRGBTexture = false;
                 r.mipmapEnabled = true;
@@ -68,12 +75,12 @@ namespace Plouf.Editeur
                 r.filterMode = FilterMode.Trilinear;
                 r.aniso = tableau ? 4 : 2;
                 imp.SetTextureSettings(r);
-                imp.maxTextureSize = 2048;
+                imp.maxTextureSize = tableau ? 4096 : 2048;   // l'atlas fait 2048 de large et 512 par rangée de matières
                 imp.textureCompression = TextureImporterCompression.Compressed;
                 // DXT5 : la normale x dans l'alpha et y dans le vert (les deux canaux les mieux gardés)
                 var web = imp.GetPlatformTextureSettings("WebGL");
                 web.overridden = true;
-                web.maxTextureSize = 2048;
+                web.maxTextureSize = tableau ? 4096 : 2048;
                 web.format = nom == "Caustiques" || nom == "Ecume" ? TextureImporterFormat.DXT1 : TextureImporterFormat.DXT5;
                 imp.SetPlatformTextureSettings(web);
                 imp.SaveAndReimport();
@@ -138,6 +145,11 @@ namespace Plouf.Editeur
             if (nom == "Salle de bain") return 0.35f;
             if (nom == "Cuvette" || nom == "Ile de mousse" || nom == "Abattant" || nom == "Lunette") return 0.55f;
             if (nom.EndsWith(" fleches")) return 0.4f;
+            // L'aquarium englouti : le bâtiment et le hall sont immenses et sombres, le sable des bassins aussi
+            if (nom == "Murs du batiment" || nom == "Plafond" || nom == "Linteaux") return 0.12f;
+            if (nom == "Sol du hall" || nom == "Mobilier du hall" || nom == "Gradins") return 0.25f;
+            if (nom == "Terrain" || nom == "Visiteurs") return 0.3f;
+            if (nom == "Socles" || nom == "Montants" || nom == "Piste" || nom == "Decor des bassins" || nom == "Rocaille") return 0.6f;
             return 1f;
         }
 
@@ -149,7 +161,9 @@ namespace Plouf.Editeur
         {
             bool bouge = nom == "Tourbillon";
             // petits objets en grand nombre (bouées, gerbe d'eau) : éclairés par les sondes, pas de place dans les lightmaps
-            bool sondes = nom.StartsWith("Bouees") || nom == "Cascade" || nom.StartsWith("Anneaux") || nom.StartsWith("Cerceau");
+            bool sondes = nom.StartsWith("Bouees") || nom == "Cascade" || nom.StartsWith("Anneaux") || nom.StartsWith("Cerceau")
+                          // aquarium : les bancs de poissons (des centaines de petits morceaux) et les enseignes en lettres
+                          || nom == "Poissons" || nom == "Meduses" || EstEnseigne(nom);
             bool proche = nom.StartsWith("Cerceau") || nom == "Panneau" || nom.StartsWith("Bouees") || nom.StartsWith("Anneaux");
             rendu.sharedMaterial = proche ? decorFondu : decor;
             rendu.receiveShadows = false;
@@ -173,6 +187,28 @@ namespace Plouf.Editeur
             rendu.shadowCastingMode = ShadowCastingMode.TwoSided;
             rendu.receiveGI = sondes ? ReceiveGI.LightProbes : ReceiveGI.Lightmaps;
             rendu.scaleInLightmap = Echelle(nom);
+        }
+
+        /// <summary>Texte en 3D (« LES REQUINS », « BOUTIQUE ») : son nom est en majuscules.</summary>
+        static bool EstEnseigne(string nom)
+        {
+            bool lettre = false;
+            foreach (char ch in nom)
+            {
+                if (char.IsLower(ch)) return false;
+                lettre |= char.IsLetter(ch);
+            }
+            return lettre;
+        }
+
+        /// <summary>Animal qui bouge (aquarium) : matière du décor, éclairé par les sondes de lumière (pas de lightmap).</summary>
+        public static void PreparerNageur(MeshRenderer rendu, Material decor)
+        {
+            rendu.sharedMaterial = decor;
+            rendu.shadowCastingMode = ShadowCastingMode.Off;
+            rendu.receiveShadows = false;
+            rendu.lightProbeUsage = LightProbeUsage.BlendProbes;
+            rendu.reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
         }
 
         /// <summary>Soleil, lampes, sondes de lumière le long de la piste, sondes de reflets, réglages de la cuisson.</summary>
@@ -752,6 +788,13 @@ namespace Plouf.Editeur
         public static void CuireEgouts()
         {
             EditorSceneManager.OpenScene($"{Racine}/Scenes/Course_ToutALEgout.unity");
+            Cuire();
+        }
+
+        [MenuItem("Plouf/Cuire l'éclairage de L'aquarium englouti")]
+        public static void CuireAquarium()
+        {
+            EditorSceneManager.OpenScene($"{Racine}/Scenes/Course_Aquarium.unity");
             Cuire();
         }
     }

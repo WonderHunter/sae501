@@ -17,8 +17,10 @@ import random
 import sys
 import time
 
+import bmesh
 import bpy
-from mathutils import Matrix, Quaternion, Vector, kdtree, noise
+from mathutils import Euler, Matrix, Quaternion, Vector, kdtree, noise
+from mathutils.geometry import tessellate_polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import atelier as A  # noqa: E402
@@ -32,6 +34,7 @@ LARGEUR = 16.0
 K = 0.16                                   # mètres par pixel de la photo (2000 x 1500)
 CENTRE_PX = (966, 774)                     # milieu du tracé sur la photo -> origine
 DECAL, R_IN, R_OUT, R_VERRE = 3.0, 7.0, 7.5, 7.25   # tunnels : axe au-dessus de la piste, rayons (collision, verre)
+PONT = DECAL                               # plancher des tunnels : au niveau de la piste, comme le lit de sable des bassins
 LIT, PENTE = LARGEUR / 2 + 2.0, 1.15       # demi-largeur du lit aplani sous la piste, pente des rochers
 SOL_HALL = -1.0                            # sol du hall des visiteurs
 TOIT = 50.0                                # plafond du bâtiment
@@ -69,14 +72,15 @@ DEPART = 29   # la ligne de départ est dans le bassin de la baleine, à la sort
 assert len(HAUTEURS) == len(TRACE_PX)
 
 # palette « vrai aquarium » (photos de référence) : le hall est dans le noir, les bassins brillent en bleu
-SABLE = ["D9CEB2", "D0C4A6", "E2D8BF"]                       # sable naturel
-SABLE_LAGON = ["F4EAD2", "ECDFC2", "F8F0DC"]                 # lagon, sous la verrière
-SABLE_REQUINS = ["B9BDB8", "AEB3AE", "C4C7C1"]               # gravier gris
+# (assez soutenus : dans le jeu, un sable presque blanc prend toute l'image, l'exposition automatique baisse et les persos
+# sortent ternes)
+SABLE = ["C4B08A", "BAA580", "CCB993"]                       # sable naturel
+SABLE_LAGON = ["E2CFA8", "D8C49E", "EAD8B4"]                 # lagon, sous la verrière
+SABLE_REQUINS = ["9EA29D", "949993", "A9ACA6"]               # gravier gris
 ROCHE = ["5F666E", "6E7379", "555B62", "7B776E", "686C72"]   # rocaille grise des bassins
 DALLES = ["111827", "151D2E"]                                # sol du hall : pierre sombre cirée
 SOMBRE = "0C111C"                                            # murs, plafond, cadres
 LED = "3FA9FF"                                               # petites lumières bleues (marches, tunnels, socles)
-SOL_TUNNEL, MURET = 40.0, 64.0                               # tunnels : sol jusqu'à 40° du fond, muret jusqu'à 60°
 # visiteurs
 HAUTS = ["2B3A55", "5A2A35", "3E4A3A", "4A4A52", "23232B", "6B4A2E", "7A3B3B", "2F4B6B", "8A7A5A", "B04A3A", "D9A23A", "E8E4DA"]
 BAS = ["1C2030", "2A2A33", "3B3F4A", "232A3A", "4A3B30", "5B6B85"]
@@ -256,6 +260,45 @@ class Plan:
         return morceaux, bords
 
 
+def bords_champ(val, nx, ny, x0, y0, pas):
+    """Marching squares : bords orientés (la zone, val <= 0, à gauche) ; val[i][j] au coin (x0 + i pas, y0 + j pas)."""
+    bords = []
+    for i in range(nx):
+        for j in range(ny):
+            vals = [val[i][j], val[i + 1][j], val[i + 1][j + 1], val[i][j + 1]]
+            if min(vals) > 0 or max(vals) <= 0:
+                continue
+            coins = [Vector((x0 + i * pas, y0 + j * pas, 0)), Vector((x0 + (i + 1) * pas, y0 + j * pas, 0)),
+                     Vector((x0 + (i + 1) * pas, y0 + (j + 1) * pas, 0)), Vector((x0 + i * pas, y0 + (j + 1) * pas, 0))]
+            pts, croise = [], []
+            for k in range(4):
+                a, b, va, vb = coins[k], coins[(k + 1) % 4], vals[k], vals[(k + 1) % 4]
+                if va <= 0:
+                    pts.append(a)
+                    croise.append(False)
+                if (va <= 0) != (vb <= 0):
+                    pts.append(a.lerp(b, va / (va - vb)))
+                    croise.append(True)
+            q = len(pts)
+            for k in range(q):
+                if croise[k] and croise[(k + 1) % q] and (pts[(k + 1) % q] - pts[k]).length > 1e-4:
+                    bords.append((pts[k], pts[(k + 1) % q]))
+    return bords
+
+
+def aire(poly):
+    """Aire signée (positive si le polygone tourne dans le sens inverse des aiguilles d'une montre)."""
+    return 0.5 * sum(a.x * b.y - b.x * a.y for a, b in zip(poly, poly[1:] + poly[:1]))
+
+
+def dans_polygone(x, y, poly):
+    dedans = False
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        if (a.y > y) != (b.y > y) and x < a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y):
+            dedans = not dedans
+    return dedans
+
+
 def chainer(bords):
     """Segments orientés -> polylignes (une par tour de mur)."""
     def cle(p):
@@ -347,6 +390,61 @@ class Tunnel:
 # ---------------------------------------------------------------------------
 # Les animaux (chacun dans son objet : le jeu les fait onduler)
 # ---------------------------------------------------------------------------
+class MatiereParDefaut:
+    """Matière des matériaux faits par les fonctions de decor.py et niveau_lagon.py dans ce bloc (« with »)."""
+
+    def __init__(self, nom):
+        self.nom = nom
+
+    def __enter__(self):
+        self.avant, D.MATIERE_DEFAUT = D.MATIERE_DEFAUT, self.nom
+
+    def __exit__(self, *_):
+        D.MATIERE_DEFAUT = self.avant
+
+
+def eclaircir(hexa, f):
+    r, g, b = (int(hexa[k:k + 2], 16) for k in (0, 2, 4))
+    return "%02X%02X%02X" % tuple(int(v + (255 - v) * f) for v in (r, g, b))
+
+
+def banc_simple(lot, centre, direction, nombre, couleur, hasard, taille=1.0):
+    """Banc de petits poissons très légers (42 triangles chacun, au lieu de 225 avec decor.banc_de_poissons) : corps en
+    fuseau à 6 côtés, dos de la couleur, ventre clair, queue en V, deux yeux sombres."""
+    d = Vector(direction).normalized()
+    rot0 = Vector((1, 0, 0)).rotation_difference(d)
+    dos, ventre = D.mat(couleur, 0.35, 0.5, matiere="plastique"), D.mat(eclaircir(couleur, 0.6), 0.35, 0.5, matiere="plastique")
+    oeil = D.mat("12082E", 0.3, 0.2, matiere="plastique")
+    sections = [(0.25, 0.16, 0.22), (-0.05, 0.14, 0.21), (-0.3, 0.06, 0.1)]   # (x, demi-largeur, demi-hauteur)
+    for _ in range(nombre):
+        p = Vector(centre) + Vector((hasard.uniform(-4, 4), hasard.uniform(-4, 4), hasard.uniform(-1.5, 1.5)))
+        s = taille * hasard.uniform(0.8, 1.2) * 1.25
+        rot = rot0 @ Quaternion((0, 0, 1), hasard.uniform(-0.15, 0.15))
+
+        def ici(x, y, z):
+            return p + rot @ Vector((x, y, z)) * s
+
+        rangs = [[ici(x, w * math.sin(2 * math.pi * j / 6), -hh * math.cos(2 * math.pi * j / 6)) for j in range(6)] for x, w, hh in sections]
+        nez, bout = ici(0.5, 0, -0.02), ici(-0.42, 0, 0)
+        for j in range(6):
+            m = ventre if j in (0, 1, 5) else dos
+            k = (j + 1) % 6
+            axe_p = ici(0.05, 0, 0)
+            for pts in ([nez, rangs[0][k], rangs[0][j]], [rangs[0][j], rangs[0][k], rangs[1][k], rangs[1][j]],
+                        [rangs[1][j], rangs[1][k], rangs[2][k], rangs[2][j]], [rangs[2][j], rangs[2][k], bout]):
+                c_f = E.centre_face(pts)
+                E.face_vers(lot, m, pts, c_f - axe_p + (c_f - axe_p).project(rot @ Vector((1, 0, 0))) * -0.9)
+        q, haut, bas = ici(-0.36, 0, 0), ici(-0.64, 0, 0.24), ici(-0.64, 0, -0.24)
+        lot.face(dos, [q, haut, bas])
+        lot.face(dos, [q, bas, haut])
+        for cote in (-1, 1):
+            o = ici(0.27, cote * 0.135, 0.07)
+            e = rot @ Vector((0, cote, 0))
+            a, b = rot @ Vector((0.05, 0, 0)) * s, rot @ Vector((0, 0, 0.05)) * s
+            pts = [o + a + e * 0.01, o + b, o - a, o - b]
+            E.face_vers(lot, oeil, pts, e)
+
+
 def objet_nageur(lot, centre, nom):
     """Termine un lot dont l'origine est au centre de l'animal (il pivote autour dans le jeu)."""
     o = lot.fin()
@@ -358,48 +456,205 @@ def objet_nageur(lot, centre, nom):
 
 
 def baleine(centre, longueur, cap, tangage=0.0, nom="Baleine"):
-    """Baleine bleue cartoon : grosse tête ronde, ventre plissé clair, sourire, nageoires et queue en V. Avant = +X local."""
+    """Baleine à bosse cartoon (façon Fall Guys) : corps d'une seule pièce (des sections les unes derrière les autres),
+    dos bleu, ventre blanc à sillons, gros yeux brillants, grand sourire, joues roses, évent, longues nageoires, queue
+    à deux lobes. Avant = +X local. Refaite le 2026-12-11 (avant : des sphères empilées)."""
     lot = D.Lot(nom, [])
     rot = Quaternion((0, 0, 1), cap) @ Quaternion((0, 1, 0), -tangage)
     c = Vector(centre)
     L = longueur
+    plein = max(1.0, 1.0 / max(D.QUALITE, 0.25))   # la baleine se voit de près : pas de segments en moins à l'export
 
     def ici(x, y, z):
         return c + rot @ (Vector((x, y, z)) * L)
 
-    bleu, bleu2 = D.mat("3D6FD6", 0.35, 0.6), D.mat("2F59B8", 0.35, 0.6)
-    ventre, sillon = D.mat("CFE8FF", 0.4, 0.4), D.mat("9CC6F2", 0.4, 0.4)
-    lot.sphere(bleu, ici(0.08, 0, 0), L * 0.34, echelle=(1.0, 0.6, 0.55), rotation=rot, segments=40, anneaux=20)
-    lot.sphere(bleu, ici(0.26, 0, 0.02), L * 0.2, echelle=(1.0, 0.95, 0.9), rotation=rot, segments=32, anneaux=16)
-    # queue : cônes qui s'affinent, puis les deux lobes
-    pts = [ici(-0.2, 0, 0.0), ici(-0.36, 0, 0.03), ici(-0.5, 0, 0.06), ici(-0.6, 0, 0.08)]
-    rayons = [L * 0.15, L * 0.1, L * 0.055, L * 0.03]
-    for k in range(3):
-        lot.cone(bleu, pts[k], pts[k + 1], rayons[k], rayons[k + 1], segments=24)
-        lot.sphere(bleu, pts[k + 1], rayons[k + 1], segments=20, anneaux=10)
+    def seg(n):
+        return int(round(n * plein))
+
+    bleu, dos = D.mat("3F7BE3", 0.3, 0.6, matiere="plastique"), D.mat("2E5FC4", 0.3, 0.6, matiere="plastique")
+    blanc, sillon = D.mat("EEF6FF", 0.35, 0.5, matiere="plastique"), D.mat("C2DBF5", 0.35, 0.5, matiere="plastique")
+    nageoire = D.mat("3570D8", 0.3, 0.6, matiere="plastique")
+
+    def section(u):
+        """Demi-largeur, demi-hauteur dessus, dessous et hauteur du centre (en fraction de L) ; u = 0 au bout de la
+        queue, 1 au bout du nez."""
+        R, u0 = 0.17, 0.6   # grosse tête ronde devant, queue longue et fine
+        if u >= u0:
+            r = R * max(0.0, 1 - ((u - u0) / (1 - u0)) ** 2.2) ** 0.5
+            gorge = 1.0 + 0.14 * math.sin(math.pi * (u - u0) / (1 - u0))
+        else:
+            t = u / u0
+            r = 0.02 + (R - 0.02) * (t * t * (3 - 2 * t)) ** 1.25
+            gorge = 1.0
+        return r * 1.05, r * 0.85, r * 1.05 * gorge, 0.025 * max(0.0, 1 - u / u0)
+
+    def surface(u, a, gonfle=1.0):
+        """Point de la peau à 'u' le long du corps, à l'angle 'a' (radians) depuis le dessous, en tournant vers la gauche."""
+        w, ht, hb, zc = section(u)
+        s, co = math.sin(a), math.cos(a)
+        y = w * math.copysign(abs(s) ** 0.9, s)
+        z = zc - (hb if co > 0 else ht) * math.copysign(abs(co) ** 0.9, co)
+        return ici(u - 0.48, y * gonfle, zc + (z - zc) * gonfle)
+
+    def dehors(u, a):
+        return (surface(u, a, 1.05) - surface(u, a, 1.0)).normalized()
+
+    # le corps
+    us = [k / 22 for k in range(22)] + [0.965, 0.985, 0.996]
+    nv = 24
+    angles = [2 * math.pi * j / nv for j in range(nv)]
+    rangs = [[surface(u, a) for a in angles] for u in us]
+    for i in range(len(us) - 1):
+        for j in range(nv):
+            um, am = (us[i] + us[i + 1]) / 2, angles[j] + math.pi / nv
+            co = math.cos(am)
+            if co > 0.35 and 0.3 < um < 0.98:
+                m = sillon if (um > 0.6 and co > 0.6 and j % 2 == 0) else blanc
+            elif co < -0.85:
+                m = dos
+            else:
+                m = bleu
+            quad = [rangs[i][j], rangs[i][(j + 1) % nv], rangs[i + 1][(j + 1) % nv], rangs[i + 1][j]]
+            E.face_vers(lot, m, quad, E.centre_face(quad) - ici(um - 0.48, 0, section(um)[3]))
+    nez, bout = ici(0.52, 0, 0), ici(-0.49, 0, 0.02)
+    for j in range(nv):
+        E.face_vers(lot, blanc if math.cos(angles[j] + math.pi / nv) > 0.35 else bleu, [rangs[-1][j], rangs[-1][(j + 1) % nv], nez],
+                    nez - ici(0.4, 0, 0))
+        E.face_vers(lot, bleu, [rangs[0][j], rangs[0][(j + 1) % nv], bout], bout - ici(-0.4, 0, 0))
+    # le sourire : de sous le nez jusqu'au coin de la bouche, qui remonte
+    trait = D.mat("1A0B4C", 0.4, 0.2, matiere="plastique")
     for cote in (-1, 1):
-        lot.sphere(bleu2, ici(-0.66, cote * 0.09, 0.09), L * 0.11, echelle=(0.55, 1.0, 0.1),
-                   rotation=rot @ Quaternion((0, 0, 1), cote * 0.5), segments=20, anneaux=8)
-        # nageoires pectorales, longues (baleine à bosse)
-        lot.sphere(bleu2, ici(0.12, cote * 0.24, -0.12), L * 0.19, echelle=(0.35, 1.0, 0.08),
-                   rotation=rot @ Quaternion((0, 0, 1), -cote * 0.5) @ Quaternion((1, 0, 0), cote * 0.45), segments=20, anneaux=8)
-        oeil = ici(0.3, cote * 0.155, 0.04)
-        lot.sphere(D.mat("FFFFFF", 0.2, 0.6), oeil, L * 0.035, segments=16, anneaux=8)
-        lot.sphere(D.mat("12082E", 0.3, 0.0), oeil + rot @ Vector((0.012, cote * 0.016, 0.004)) * L, L * 0.02, segments=12, anneaux=6)
-        lot.sphere(D.mat("FF9AC8", 0.5, 0.1), ici(0.33, cote * 0.15, -0.035), L * 0.022, echelle=(1, 0.4, 0.6), rotation=rot,
-                   segments=12, anneaux=6)
-    # ventre clair et ses sillons
-    lot.sphere(ventre, ici(0.14, 0, -0.08), L * 0.3, echelle=(1.0, 0.5, 0.35), rotation=rot, segments=32, anneaux=12)
-    for k in range(-3, 4):
-        lot.sphere(sillon, ici(0.15, k * 0.035, -0.172 + abs(k) * 0.006), L * 0.22, echelle=(1.0, 0.025, 0.025), rotation=rot,
-                   segments=16, anneaux=4)
-    # sourire et évent
+        pts = []
+        for k in range(10):
+            t = k / 9
+            u = 0.99 - 0.24 * t
+            a = math.radians(48 + 36 * t + 30 * max(0.0, t - 0.7) / 0.3)
+            pts.append(surface(u, cote * a) + dehors(u, cote * a) * (L * 0.004))
+        tube(lot, trait, pts, L * 0.009, 8)
+    # les yeux : gros, brillants, un reflet blanc
+    oeil_b, pupille, reflet = D.mat("FFFFFF", 0.15, 0.5, matiere="plastique"), D.mat("12082E", 0.2, 0.3, matiere="plastique"), \
+        D.mat("FFFFFF", 0.1, 0.0, emission=1.2, matiere="plastique")
+    joue = D.mat("FF8FB8", 0.45, 0.2, matiere="plastique")
+    for cote in (-1, 1):
+        u, a = 0.8, cote * math.radians(104)
+        n = dehors(u, a)
+        r_oeil = L * 0.058
+        o = surface(u, a) + n * (r_oeil * 0.45)
+        lot.sphere(oeil_b, o, r_oeil, segments=seg(20), anneaux=seg(10))
+        vers = (n + rot @ Vector((0.35, 0, 0.05))).normalized()
+        lot.sphere(pupille, o + vers * (r_oeil * 0.62), r_oeil * 0.55, segments=seg(16), anneaux=seg(8))
+        lot.sphere(reflet, o + (vers + rot @ Vector((0.15, 0, 0.45))).normalized() * (r_oeil * 1.02), r_oeil * 0.17,
+                   segments=seg(8), anneaux=seg(4))
+        nj = dehors(0.73, cote * math.radians(84))
+        lot.sphere(joue, surface(0.73, cote * math.radians(84)) + nj * (L * 0.006), L * 0.045, echelle=(1, 1, 0.28),
+                   rotation=Vector((0, 0, 1)).rotation_difference(nj), segments=seg(16), anneaux=seg(6))
+    # l'évent, la petite bosse du dos
+    lot.sphere(D.mat("1C3F8F", 0.5, 0.2, matiere="plastique"), surface(0.8, math.pi, 1.0), L * 0.022, echelle=(1.6, 1.0, 0.35),
+               rotation=rot, segments=seg(10), anneaux=seg(5))
+    lot.sphere(dos, surface(0.3, math.pi, 0.85), L * 0.05, echelle=(1.5, 0.35, 0.9), rotation=rot @ Quaternion((0, 1, 0), 0.35),
+               segments=seg(12), anneaux=seg(6))
+    # longues nageoires (baleine à bosse), le dessous clair
+    for cote in (-1, 1):
+        racine = surface(0.66, cote * math.radians(62), 0.8)
+        r_rot = rot @ Quaternion((0, 0, 1), cote * 0.6) @ Quaternion((1, 0, 0), -cote * 0.6)
+        centre_n = racine + r_rot @ Vector((0, cote * L * 0.16, 0))
+        lot.sphere(nageoire, centre_n, L * 0.18, echelle=(0.32, 1.0, 0.075), rotation=r_rot, segments=seg(14), anneaux=seg(7))
+        lot.sphere(blanc, centre_n + r_rot @ Vector((0, cote * L * 0.12, -L * 0.004)), L * 0.055, echelle=(0.75, 1.0, 0.22),
+                   rotation=r_rot, segments=seg(10), anneaux=seg(5))
+    # la queue : deux lobes balayés vers l'arrière
+    for cote in (-1, 1):
+        lot.sphere(dos, ici(-0.54, cote * 0.09, 0.025), L * 0.12, echelle=(0.45, 1.0, 0.08),
+                   rotation=rot @ Quaternion((0, 0, 1), cote * 0.6), segments=seg(14), anneaux=seg(6))
+    o = objet_nageur(lot, c, nom)
+    souder_lisse(o)
+    return o
+
+
+def tube(lot, m, pts, rayon, n):
+    """Tube continu le long d'une polyligne (bouts arrondis par un cône court). rayon : un nombre ou un par point."""
+    rayons = list(rayon) if isinstance(rayon, (list, tuple)) else [rayon] * len(pts)
+    rayon = rayons[-1]
+    rangs = []
+    a = None
+    for k, p in enumerate(pts):
+        t = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
+        a = t.orthogonal().normalized() if a is None else (a - t * a.dot(t)).normalized()   # repère transporté : pas de torsion
+        b = t.cross(a)
+        rangs.append([p + (a * math.cos(2 * math.pi * j / n) + b * math.sin(2 * math.pi * j / n)) * rayons[k] for j in range(n)])
+    for k in range(len(pts) - 1):
+        for j in range(n):
+            quad = [rangs[k][j], rangs[k + 1][j], rangs[k + 1][(j + 1) % n], rangs[k][(j + 1) % n]]
+            E.face_vers(lot, m, quad, E.centre_face(quad) - (pts[k] + pts[k + 1]) / 2)
+    for k, vers in ((0, pts[0] - pts[1]), (len(pts) - 1, pts[-1] - pts[-2])):
+        bout = pts[k] + vers.normalized() * rayons[k]
+        for j in range(n):
+            E.face_vers(lot, m, [rangs[k][j], rangs[k][(j + 1) % n], bout], vers)
+
+
+def algue_legere(lot, base, hauteur, h, m_tige, m_feuille):
+    """Grande algue (laminaire) légère : une tige continue à 5 côtés et des feuilles plates à deux faces (~100 triangles,
+    au lieu de ~700 avec decor.algue)."""
+    phase, ampleur = h.uniform(0, 6.3), h.uniform(0.4, 1.0)
+    direction = Vector((math.cos(phase), math.sin(phase), 0))
+    n = 7
+    pts = [Vector(base) + Vector((0, 0, -0.3)) + direction * ampleur * math.sin(1.7 * k / n * math.pi + phase) * (k / n)
+           + Vector((0, 0, hauteur * k / n)) for k in range(n + 1)]
+    tube(lot, m_tige, pts, [0.3 * (1 - k / n) + 0.08 for k in range(n + 1)], 5)
+    for k in range(1, n):
+        cote = 1 if k % 2 else -1
+        perp = Vector((-direction.y, direction.x, 0)) * cote
+        a = pts[k] + perp * 0.15
+        bout = pts[k] + perp * 2.6 + Vector((0, 0, 1.3)) * (1 - 0.5 * k / n)
+        milieu = (a + bout) / 2
+        large = perp.cross(bout - a).normalized() * 0.65
+        feuille = [a, milieu + large, bout, milieu - large]
+        normale = (bout - a).cross(large)
+        E.face_vers(lot, m_feuille, feuille, normale)
+        E.face_vers(lot, m_feuille, feuille, -normale)
+
+
+def anemone_legere(lot, centre, taille, couleur, bout, h):
+    """Anémone aux bouts lumineux, légère (~200 triangles au lieu de ~660)."""
+    c = Vector(centre)
+    m, m_bout = D.mat(couleur, 0.4, 0.4), D.mat(bout, 0.2, 0.2, emission=4.0)
+    lot.sphere(m, c, taille * 0.5, echelle=(1, 1, 0.6), segments=10, anneaux=5)
     for k in range(9):
-        a = -0.6 + 1.2 * k / 8
-        lot.sphere(D.mat("1A0B4C", 0.4, 0.2), ici(0.4 + 0.035 * math.cos(a * 1.4), math.sin(a) * 0.12, -0.035 - 0.02 * math.cos(a)),
-                   L * 0.009, segments=8, anneaux=4)
-    lot.sphere(D.mat("1A3E8C", 0.5, 0.2), ici(0.2, 0, 0.19), L * 0.02, echelle=(1, 1.6, 0.4), rotation=rot, segments=12, anneaux=6)
-    return objet_nageur(lot, c, nom)
+        a = 2 * math.pi * k / 9 + h.uniform(-0.15, 0.15)
+        pied = c + Vector((math.cos(a) * taille * 0.3, math.sin(a) * taille * 0.3, taille * 0.2))
+        pointe = pied + Vector((math.cos(a) * 0.5, math.sin(a) * 0.5, 1.0)).normalized() * taille * h.uniform(0.8, 1.3)
+        coude = pied.lerp(pointe, 0.72)
+        lot.cone(m, pied, coude, taille * 0.09, taille * 0.065, segments=4)
+        lot.cone(m_bout, coude, pointe + (pointe - pied).normalized() * taille * 0.05, taille * 0.065, taille * 0.02, segments=4)
+
+
+def corail_branchu_leger(lot, centre, hauteur, couleur, h):
+    """Corail branchu léger : 3 étages de branches au lieu de 4, une boule au bout des branches seulement."""
+    m = D.mat(couleur, rugosite=0.45, vernis=0.35)
+
+    def branche(a, direction, longueur, rayon, profondeur):
+        b = a + direction * longueur
+        lot.cone(m, a, b, rayon, rayon * 0.78, segments=6)
+        if profondeur == 0:
+            lot.sphere(m, b, rayon * 1.05, segments=6, anneaux=4)
+            return
+        lot.sphere(m, b, rayon * 0.8, segments=6, anneaux=3)
+        for _ in range(h.choice((2, 3, 3))):
+            nouvelle = (direction + Vector((h.uniform(-0.9, 0.9), h.uniform(-0.9, 0.9), h.uniform(0.2, 0.7)))).normalized()
+            branche(b, nouvelle, longueur * h.uniform(0.66, 0.85), rayon * 0.72, profondeur - 1)
+
+    branche(Vector(centre) - Vector((0, 0, 0.3)), Vector((h.uniform(-0.15, 0.15), h.uniform(-0.15, 0.15), 1)).normalized(),
+            hauteur * 0.4, hauteur * 0.08, 2)
+
+
+def souder_lisse(o):
+    """Soude les sommets confondus et lisse (les faces posées une à une ne partagent pas leurs sommets)."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+    for f in bm.faces:
+        f.smooth = True
+    bm.to_mesh(o.data)
+    bm.free()
 
 
 def requin(centre, longueur, cap, tangage=0.0, roulis=0.0, nom="Requin"):
@@ -412,7 +667,8 @@ def requin(centre, longueur, cap, tangage=0.0, roulis=0.0, nom="Requin"):
     def ici(x, y, z):
         return c + rot @ (Vector((x, y, z)) * L)
 
-    gris, gris2, blanc = D.mat("7E8C99", 0.35, 0.6), D.mat("6A7886", 0.35, 0.6), D.mat("F4F7FF", 0.35, 0.5)
+    gris, gris2, blanc = D.mat("7E8C99", 0.35, 0.6, matiere="plastique"), D.mat("6A7886", 0.35, 0.6, matiere="plastique"), \
+        D.mat("F4F7FF", 0.35, 0.5, matiere="plastique")
     lot.sphere(gris, ici(0.05, 0, 0), L * 0.3, echelle=(1.0, 0.42, 0.42), rotation=rot, segments=32, anneaux=16)
     lot.sphere(blanc, ici(0.08, 0, -0.05), L * 0.27, echelle=(1.0, 0.38, 0.28), rotation=rot, segments=28, anneaux=12)
     lot.cone(gris, ici(-0.22, 0, 0.0), ici(-0.42, 0, 0.02), L * 0.09, L * 0.035, segments=18)
@@ -427,15 +683,15 @@ def requin(centre, longueur, cap, tangage=0.0, roulis=0.0, nom="Requin"):
         lot.sphere(gris2, ici(0.06, cote * 0.14, -0.07), L * 0.13, echelle=(0.5, 1.0, 0.07),
                    rotation=rot @ Quaternion((0, 0, 1), -cote * 0.55) @ Quaternion((1, 0, 0), cote * 0.35), segments=16, anneaux=6)
         oeil = ici(0.24, cote * 0.08, 0.05)
-        lot.sphere(D.mat("FFFFFF", 0.2, 0.6), oeil, L * 0.04, segments=14, anneaux=8)
-        lot.sphere(D.mat("12082E", 0.3, 0.0), oeil + rot @ Vector((0.018, cote * 0.016, 0)) * L, L * 0.022, segments=10, anneaux=6)
+        lot.sphere(D.mat("FFFFFF", 0.2, 0.6, matiere="plastique"), oeil, L * 0.04, segments=14, anneaux=8)
+        lot.sphere(D.mat("12082E", 0.3, 0.0, matiere="plastique"), oeil + rot @ Vector((0.018, cote * 0.016, 0)) * L, L * 0.022, segments=10, anneaux=6)
         for k in range(3):   # ouïes
             lot.sphere(gris2, ici(0.13 - k * 0.03, cote * 0.115, 0.0), L * 0.045, echelle=(0.12, 0.2, 1.0), rotation=rot,
                        segments=10, anneaux=6)
     # grand sourire : la bouche sombre et une rangée de dents
-    lot.sphere(D.mat("8C1E3C", 0.5, 0.1), ici(0.28, 0, -0.06), L * 0.07, echelle=(0.45, 1.25, 0.32), rotation=rot,
+    lot.sphere(D.mat("8C1E3C", 0.5, 0.1, matiere="plastique"), ici(0.28, 0, -0.06), L * 0.07, echelle=(0.45, 1.25, 0.32), rotation=rot,
                segments=20, anneaux=8)
-    dent = D.mat("FFFFFF", 0.2, 0.5)
+    dent = D.mat("FFFFFF", 0.2, 0.5, matiere="plastique")
     for k in range(9):
         a = -1.0 + 2.0 * k / 8
         base = ici(0.3 + 0.012 * math.cos(a * 1.5), a * 0.075, -0.045)
@@ -448,20 +704,20 @@ def raie(lot, centre, envergure, cap):
     rot = Quaternion((0, 0, 1), cap)
     c = Vector(centre)
     e = envergure
-    dos, ventre = D.mat("6A5E96", 0.4, 0.4), D.mat("F4F0FF", 0.4, 0.3)
+    dos, ventre = D.mat("6A5E96", 0.4, 0.4, matiere="plastique"), D.mat("F4F0FF", 0.4, 0.3, matiere="plastique")
     lot.sphere(dos, c, e * 0.5, echelle=(0.62, 1.0, 0.09), rotation=rot @ Quaternion((0, 0, 1), 0.0), segments=4, anneaux=8)
     lot.sphere(ventre, c - Vector((0, 0, e * 0.02)), e * 0.47, echelle=(0.6, 1.0, 0.06), rotation=rot, segments=4, anneaux=6)
     for cote in (-1, 1):
         oeil = c + rot @ Vector((e * 0.17, cote * e * 0.06, e * 0.045))
-        lot.sphere(D.mat("FFFFFF", 0.2, 0.6), oeil, e * 0.035, segments=10, anneaux=6)
-        lot.sphere(D.mat("12082E", 0.3, 0.0), oeil + Vector((0, 0, e * 0.02)), e * 0.018, segments=8, anneaux=4)
+        lot.sphere(D.mat("FFFFFF", 0.2, 0.6, matiere="plastique"), oeil, e * 0.035, segments=10, anneaux=6)
+        lot.sphere(D.mat("12082E", 0.3, 0.0, matiere="plastique"), oeil + Vector((0, 0, e * 0.02)), e * 0.018, segments=8, anneaux=4)
     lot.cone(dos, c - rot @ Vector((e * 0.28, 0, 0)), c - rot @ Vector((e * 0.95, 0, -e * 0.02)), e * 0.03, e * 0.006, segments=6)
 
 
 def meduse(lot, centre, taille, couleur):
     """Méduse lumineuse : cloche et tentacules."""
     c = Vector(centre)
-    m, m2 = D.mat(couleur, 0.2, 0.3, emission=2.0), D.mat("FFFFFF", 0.2, 0.3, emission=1.0)
+    m, m2 = D.mat(couleur, 0.2, 0.3, emission=2.0, matiere="plastique"), D.mat("FFFFFF", 0.2, 0.3, emission=1.0, matiere="plastique")
     lot.sphere(m, c, taille, echelle=(1, 1, 0.7), segments=16, anneaux=8)
     for k in range(6):
         a = 2 * math.pi * k / 6
@@ -546,11 +802,14 @@ class Niveau:
                 t.insert((p.x, p.y, 0), k)
             t.balance()
             self.lits[nom] = (t, pts)
-        self.axes = []
+        self.axes, self.axes_s = [], []
         for tu in self.tunnels:
-            s = tu.debut - 3
-            while s < tu.fin + 3:
-                self.axes.append(axe(c, s))
+            s = tu.debut
+            while s < tu.fin + 0.5:
+                q = min(s, tu.fin)
+                tg = c.tangente(q)
+                self.axes.append(axe(c, q))
+                self.axes_s.append((q, tu.debut, tu.fin, Vector((tg.x, tg.y, 0)).normalized()))
                 s += 1.0
         self.arbre_axes = kdtree.KDTree(len(self.axes))
         for k, p in enumerate(self.axes):
@@ -581,9 +840,14 @@ class Niveau:
                     z += (1.2 * noise.noise(Vector((x * 0.11, y * 0.11, z * 0.08 + 9.1))) + 0.5) * min(1.0, (z - fond - 1.5) / 4.0)
         # sous un tunnel, le sable épouse le tube (0,5 m en dessous) et le rejoint au niveau de la piste sur les côtés :
         # pas de tranchée, donc pas de recoin sous le flanc du tube où un coureur pourrait se coincer
+        # Seulement entre les deux bouches : devant une bouche, le sable reste au niveau du plancher du tunnel.
         rc = R_OUT + 0.5
         for _co, k, dh in self.arbre_axes.find_range((x, y, 0), R_OUT + 20.0):
             a = self.axes[k]
+            s_k, s_debut, s_fin, th = self.axes_s[k]
+            le_long = s_k + (x - a.x) * th.x + (y - a.y) * th.y
+            if le_long < s_debut or le_long > s_fin:
+                continue
             plafond = a.z - DECAL + max(0.0, dh - rc) * 1.1
             if dh < rc:
                 plafond = min(plafond, a.z - math.sqrt(rc * rc - dh * dh))
@@ -597,10 +861,10 @@ class Niveau:
         """Sol des bassins (sable, rochers) et carrelage du hall."""
         pl = self.plan
         terrain = D.Lot("Terrain", [])
-        sable = {nom: [D.mat(x, 0.85, 0.0) for x in SABLE] for nom in ORDRE}
-        sable["tortues"] = [D.mat(x, 0.85, 0.0) for x in SABLE_LAGON]
-        sable["requins"] = [D.mat(x, 0.85, 0.0) for x in SABLE_REQUINS]
-        roche = [D.mat(x, 0.9, 0.0) for x in ROCHE]
+        sable = {nom: [D.mat(x, 0.85, 0.0, matiere="sable") for x in SABLE] for nom in ORDRE}
+        sable["tortues"] = [D.mat(x, 0.85, 0.0, matiere="sable") for x in SABLE_LAGON]
+        sable["requins"] = [D.mat(x, 0.85, 0.0, matiere="sable") for x in SABLE_REQUINS]
+        roche = [D.mat(x, 0.9, 0.0, matiere="roche") for x in ROCHE]
         self.morceaux = {}
         for nom in ORDRE:
             morceaux, bords = pl.cases(nom)
@@ -620,7 +884,7 @@ class Niveau:
             info("sol", nom, len(morceaux), "cases")
         self.terrain = terrain.fin(lisse=False)
         hall = D.Lot("Sol du hall", [])
-        dalles = [D.mat(x, 0.15, 0.8) for x in DALLES]
+        dalles = [D.mat(x, 0.15, 0.8, matiere="pierre") for x in DALLES]
         morceaux, bords = pl.cases(HALL)
         self.morceaux[HALL] = (morceaux, bords)
         for pts in morceaux:
@@ -643,9 +907,9 @@ class Niveau:
         pas = 2.0 if EXPORT else 1.0
         bande = D.Lot("Piste", [])
         balises = D.Lot("Balises", [])
-        clairs = {"baleine": D.mat("E6DDC6", 0.85, 0.0), "tortues": D.mat("FFF6E6", 0.85, 0.0)}
-        lumiere = D.mat("8FDCFF", 0.2, 0.5, emission=4.0)
-        socle = D.mat("1A2130", 0.4, 0.5)
+        clairs = {"baleine": D.mat("D6C6A2", 0.85, 0.0, matiere="sable"), "tortues": D.mat("F0E0C0", 0.85, 0.0, matiere="sable")}
+        lumiere = D.mat("8FDCFF", 0.2, 0.5, emission=4.0, matiere="lampe")
+        socle = D.mat("1A2130", 0.4, 0.5, matiere="metal")
         ta, tb = self.tunnels
         for nom, (debut, fin) in (("baleine", (tb.fin - L + 3, ta.debut - 3)), ("tortues", (ta.fin + 3, tb.debut - 3))):
             k = int((fin - debut) / pas)
@@ -666,11 +930,11 @@ class Niveau:
     def murs(self, collision):
         """Vitres sur un socle, montants, main courante en haut ; percés là où passent les tunnels."""
         pl = self.plan
-        socle_m = [D.mat("121927", 0.5, 0.3), D.mat("161E2E", 0.5, 0.3)]
-        liseré = D.mat(LED, 0.3, 0.5, emission=0.8)
-        cadre_m = D.mat(SOMBRE, 0.35, 0.6)
+        socle_m = [D.mat("121927", 0.5, 0.3, matiere="beton"), D.mat("161E2E", 0.5, 0.3, matiere="beton")]
+        liseré = D.mat(LED, 0.3, 0.5, emission=0.8, matiere="lampe")
+        cadre_m = D.mat(SOMBRE, 0.35, 0.6, matiere="metal")
         linteaux = D.Lot("Linteaux", [])
-        noir, beton = D.mat(SOMBRE, 0.7, 0.1), D.mat("C9D2DC", 0.8, 0.0)
+        noir, beton = D.mat(SOMBRE, 0.7, 0.1, matiere="beton"), D.mat("C9D2DC", 0.8, 0.0, matiere="beton")
         verre = D.Lot("Verre bassins", [mat_verre("Verre bassins", "DDF6FF", 0.06)])
         socle = D.Lot("Socles", [])
         cadres = D.Lot("Montants", [])
@@ -793,37 +1057,81 @@ class Niveau:
             cumul += lg
 
     # --- les tunnels de verre ------------------------------------------------------------------
+    def autour(self, s, theta, rayon, origine=None):
+        """Point du tube à l'abscisse s, à 'theta' degrés du bas (en tournant vers la gauche), à 'rayon' de l'axe."""
+        _t, nh, b = E.cadre(self.c, s)
+        a = math.radians(theta)
+        return (axe(self.c, s) if origine is None else origine) + (nh * math.sin(a) - b * math.cos(a)) * rayon
+
+    def arceau(self, lot, m, s, rayon, epais, prof, a0, a1, n):
+        """Arc de section carrée (arceau, cadre de bouche) autour de l'axe, de a0 à a1 degrés depuis le bas."""
+        t = self.c.tangente(s)
+        o = axe(self.c, s)
+        coins = []
+        for j in range(n + 1):
+            d = self.autour(s, a0 + (a1 - a0) * j / n, 1.0, origine=Vector())
+            coins.append([o + d * (rayon - epais / 2) - t * prof / 2, o + d * (rayon + epais / 2) - t * prof / 2,
+                          o + d * (rayon + epais / 2) + t * prof / 2, o + d * (rayon - epais / 2) + t * prof / 2])
+        for j in range(n):
+            d = self.autour(s, a0 + (a1 - a0) * (j + 0.5) / n, 1.0, origine=Vector())
+            for q, dehors in enumerate((-t, d, t, -d)):
+                E.face_vers(lot, m, [coins[j][q], coins[j + 1][q], coins[j + 1][(q + 1) % 4], coins[j][(q + 1) % 4]], dehors)
+
     def tunnel(self, tu, collision):
-        """Tunnel des visiteurs, inondé : sol sombre, murets en tôle bleue, voûte de verre tenue par des arceaux noirs."""
+        """Tunnel des visiteurs, inondé, comme dans les vrais aquariums : plancher plat (le tapis roulant) au niveau de la
+        piste, murets bas en tôle, voûte de verre tenue par des arceaux noirs. Aux deux bouts, le plancher continue le lit
+        de sable du bassin. Avant (jusqu'au 2026-12-11), le tube était rond jusqu'en bas, 4,25 m sous la piste : le lit de
+        sable du bassin bouchait le bas des bouches (une dalle de sable en travers de la sortie) et un trou de 5 m
+        attendait devant chaque bouche."""
         c = self.c
         debut, fin = tu.debut, tu.fin
-        n = 24 if EXPORT else 36
         pas = 1.5 if EXPORT else 1.0
         k = max(2, int((fin - debut) / pas))
         abscisses = [debut + (fin - debut) * i / k for i in range(k + 1)]
-        verre = D.Lot("Verre " + tu.nom.lower(), [mat_verre("Verre " + tu.nom.lower(), "E6FBFF", 0.06)])
+        th0 = math.degrees(math.acos(PONT / R_VERRE))   # bord du plancher, en degrés depuis le bas du tube
+        th1 = th0 + 13.0                                 # haut des murets (1,5 m au-dessus du plancher)
+        n_verre = 12 if EXPORT else 18
+        angles = [th0, th0 + 6.5, th1] + [th1 + (360 - 2 * th1) * j / n_verre for j in range(1, n_verre)] \
+            + [360 - th1, 360 - th0 - 6.5, 360 - th0]
+        nom_verre = "Verre " + tu.nom.lower()
+        verre = D.Lot(nom_verre, [mat_verre(nom_verre, "E6FBFF", 0.06)])
         fond = D.Lot(tu.nom, [])
-        sol = [D.mat(x, 0.3, 0.5) for x in tu.tapis]
-        paroi = [D.mat(x, 0.45, 0.7) for x in tu.cotes]
-        dessous = D.mat("1A202C", 0.5, 0.3)
-        angles = [math.degrees(2 * math.pi * (j + 0.5) / n - math.pi / 2) for j in range(n)]
-        ecarts = [abs((a + 90 + 180) % 360 - 180) for a in angles]
-        rangs = [anneau(c, s, R_VERRE, n) for s in abscisses]
-        dehors = [anneau(c, s, R_VERRE + 0.15, n, sens=-1) for s in abscisses]
+        tapis = D.mat(tu.tapis[0], 0.3, 0.5, matiere="tapis")
+        paroi = [D.mat(x, 0.45, 0.7, matiere="metal") for x in tu.cotes]
+        dessous = D.mat("1A202C", 0.6, 0.2, matiere="beton")
+        rangs = [[self.autour(s, th, R_VERRE) for th in angles] for s in abscisses]
         for i in range(k):
-            for j in range(n):
+            for j in range(len(angles) - 1):
                 quad = [rangs[i][j], rangs[i + 1][j], rangs[i + 1][j + 1], rangs[i][j + 1]]
-                if ecarts[j] < MURET:
-                    m = (sol if ecarts[j] < SOL_TUNNEL else paroi)[int(abscisses[i] / 3.0) % 2]
-                    fond.face(m, quad)
-                    fond.face(dessous, [dehors[i][j], dehors[i + 1][j], dehors[i + 1][j + 1], dehors[i][j + 1]])
+                if j < 2 or j >= len(angles) - 3:
+                    fond.face(paroi[int(abscisses[i] / 3.0) % 2], quad)
                 else:
                     verre.face(verre.materiaux[0], quad)
         o = verre.fin(lisse=True)
         o.visible_shadow = False
         self.transparents.append(o)
-        # flèches lumineuses au sol : on voit dans quel sens nager
-        fleche = D.mat("7FD6FF", 0.3, 0.2, emission=1.6)
+        # le plancher : bord droit, milieu, bord gauche ; coordonnées en mètres (u en travers, v le long) pour le tapis
+        w = math.sqrt(R_VERRE ** 2 - PONT ** 2)
+        for i in range(k):
+            s1, s2 = abscisses[i], abscisses[i + 1]
+            r1 = [self.autour(s1, 360 - th0, R_VERRE), self.autour(s1, 0.0, PONT), self.autour(s1, th0, R_VERRE)]
+            r2 = [self.autour(s2, 360 - th0, R_VERRE), self.autour(s2, 0.0, PONT), self.autour(s2, th0, R_VERRE)]
+            for a in range(2):
+                u1, u2 = -w + w * a, w * a
+                fond.face(tapis, [r1[a], r2[a], r2[a + 1], r1[a + 1]], uv=[(u1, s1), (u1, s2), (u2, s2), (u2, s1)])
+        # dessous du tube et dos des murets, vus du bassin
+        bas = [-th1, -th0, -50.0, -25.0, 0.0, 25.0, 50.0, th0, th1]
+        for i in range(k):
+            for j in range(len(bas) - 1):
+                quad = [self.autour(abscisses[i], bas[j], R_VERRE + 0.15), self.autour(abscisses[i + 1], bas[j], R_VERRE + 0.15),
+                        self.autour(abscisses[i + 1], bas[j + 1], R_VERRE + 0.15), self.autour(abscisses[i], bas[j + 1], R_VERRE + 0.15)]
+                E.face_vers(fond, dessous, quad, E.centre_face(quad) - axe(c, abscisses[i]))
+        # aux deux bouts, le dessous du plancher est fermé (sinon on voit l'intérieur du tube sous le tapis)
+        for s_bout, vers in ((debut, -1), (fin, 1)):
+            pts = [self.autour(s_bout, th, R_VERRE + 0.15) for th in (th0, 40.0, 15.0, 0.0, -15.0, -40.0, -th0)]
+            E.face_vers(fond, dessous, pts, c.tangente(s_bout) * vers)
+        # flèches lumineuses sur le tapis : on voit dans quel sens nager
+        fleche = D.mat("7FD6FF", 0.3, 0.2, emission=1.6, matiere="lampe")
         forme = [(-1.6, 2.0), (-0.1, 0.0), (-1.6, -2.0), (-0.6, -2.0), (0.9, 0.0), (-0.6, 2.0)]
         s = debut + 10
         while s < fin - 8:
@@ -832,39 +1140,26 @@ class Niveau:
                 for ds, du in forme:
                     q = s + e * 2.8 + ds
                     _t, nh, b = E.cadre(c, q)
-                    a = du / (R_VERRE - 0.08) - math.pi / 2
-                    pts.append(axe(c, q) + (nh * math.cos(a) + b * math.sin(a)) * (R_VERRE - 0.08))
+                    pts.append(axe(c, q) - b * (PONT - 0.03) + nh * du)
                 E.face_vers(fond, fleche, pts, E.cadre(c, s)[2])
             s += 24
         fond.fin(lisse=True)
-        # arceaux noirs, lignes de lumière au pied et en haut des murets, main courante, bouches
+        # arceaux noirs, liserés de lumière au pied et en haut des murets, cadres des bouches
         deco = D.Lot(tu.nom + " arceaux", [])
-        noir, inox = D.mat("151A24", 0.35, 0.8), D.mat("3A414D", 0.3, 0.9)
-        led = D.mat(tu.bouche, 0.3, 0.3, emission=2.5)
-
-        def autour(s, degres, rayon):
-            _t, nh, b = E.cadre(c, s)
-            a = math.radians(degres) - math.pi / 2
-            return axe(c, s) + (nh * math.cos(a) + b * math.sin(a)) * rayon
-
-        for cote in (-1, 1):
-            s = debut + 1.5
-            while s < fin - 1.5:
-                s2 = min(fin - 1.5, s + 3.0)
-                deco.cone(led, autour(s, cote * SOL_TUNNEL, R_VERRE - 0.06), autour(s2, cote * SOL_TUNNEL, R_VERRE - 0.06), 0.07, 0.07,
-                          segments=5)
-                deco.cone(led, autour(s, cote * 60.0, R_VERRE - 0.06), autour(s2, cote * 60.0, R_VERRE - 0.06), 0.05, 0.05, segments=5)
-                r1, r2 = autour(s, cote * 62.0, R_VERRE - 0.9), autour(s2, cote * 62.0, R_VERRE - 0.9)
-                deco.cone(inox, r1, r2, 0.1, 0.1, segments=6)
-                deco.cone(inox, autour(s, cote * 56.0, R_VERRE - 0.05), r1, 0.06, 0.06, segments=5)
-                s = s2
+        noir = D.mat("151A24", 0.35, 0.8, matiere="metal")
+        led = D.mat(tu.bouche, 0.3, 0.3, emission=2.5, matiere="lampe")
+        for th_a, th_b in ((th0 + 1.0, th0 + 2.6), (th1 - 1.6, th1 - 0.2),
+                           (360 - th0 - 2.6, 360 - th0 - 1.0), (360 - th1 + 0.2, 360 - th1 + 1.6)):
+            for i in range(k):
+                deco.face(led, [self.autour(abscisses[i], th_a, R_VERRE - 0.04), self.autour(abscisses[i + 1], th_a, R_VERRE - 0.04),
+                                self.autour(abscisses[i + 1], th_b, R_VERRE - 0.04), self.autour(abscisses[i], th_b, R_VERRE - 0.04)])
         s = debut + 2
         while s < fin - 1:
-            deco.tore(noir, axe(c, s), R_VERRE, 0.16, direction=c.tangente(s), segments=(48, 4))
-            s += 3.5
+            self.arceau(deco, noir, s, R_VERRE - 0.1, 0.26, 0.28, th0 - 1.5, 361.5 - th0, 10 if EXPORT else 16)
+            s += 4.0
         for s_bout in (debut, fin):
-            deco.tore(noir, axe(c, s_bout), R_VERRE + 0.25, 0.75, direction=c.tangente(s_bout), segments=(48, 8))
-            deco.tore(led, axe(c, s_bout), R_VERRE - 0.55, 0.12, direction=c.tangente(s_bout), segments=(48, 4))
+            self.arceau(deco, noir, s_bout, R_VERRE + 0.3, 0.9, 1.2, th0 - 3, 363 - th0, 14 if EXPORT else 24)
+            self.arceau(deco, led, s_bout, R_VERRE - 0.3, 0.16, 1.24, th0, 360 - th0, 14 if EXPORT else 24)
         # colliers là où le tunnel traverse un mur
         avant = self.plan.proprietaire(axe(c, debut).x, axe(c, debut).y)
         s = debut + 0.5
@@ -872,34 +1167,40 @@ class Niveau:
             p = axe(c, s)
             ici = self.plan.proprietaire(p.x, p.y)
             if ici != avant:
-                deco.tore(noir, p, R_OUT + 0.5, 0.8, direction=c.tangente(s), segments=(40, 10))
+                deco.tore(noir, p, R_OUT + 0.5, 0.8, direction=c.tangente(s), segments=(32, 6))
                 avant = ici
             s += 0.5
         # piliers sous le tunnel quand il est haut (sauf au-dessus d'un autre tunnel)
-        pilier, base = D.mat("2C323D", 0.6, 0.2), D.mat("22272F", 0.6, 0.2)
+        pilier, base = D.mat("2C323D", 0.6, 0.2, matiere="beton"), D.mat("22272F", 0.6, 0.2, matiere="beton")
         s = debut + 12
         while s < fin - 8:
             dessous_p = axe(c, s) - Vector((0, 0, R_VERRE + 0.2))
             zs = self.z(dessous_p.x, dessous_p.y)
             libre = all(not cy.dedans(Vector((dessous_p.x, dessous_p.y, z)), 1.2) for cy in self.cylindres
-                        for z in [zs + 1 + k * 1.5 for k in range(int(max(0, dessous_p.z - zs - 2) / 1.5))])
+                        for z in [zs + 1 + kz * 1.5 for kz in range(int(max(0, dessous_p.z - zs - 2) / 1.5))])
             if dessous_p.z - zs > 2.0 and libre:
-                deco.cone(pilier, Vector((dessous_p.x, dessous_p.y, zs - 0.5)), dessous_p + Vector((0, 0, 0.8)), 0.9, 0.9, segments=12)
+                deco.cone(pilier, Vector((dessous_p.x, dessous_p.y, zs - 0.5)), dessous_p + Vector((0, 0, 0.8)), 0.9, 0.9, segments=10)
                 deco.cone(base, Vector((dessous_p.x, dessous_p.y, zs - 0.3)), Vector((dessous_p.x, dessous_p.y, zs + 0.6)), 2.2, 1.6,
-                          segments=16)
-                deco.tore(base, dessous_p + Vector((0, 0, 1.0)), 1.3, 0.35, segments=(16, 6))
+                          segments=12)
             s += 16
         deco.fin()
-        # collision : l'intérieur, l'extérieur et les bouches
+        # collision : la voûte, le plancher, l'extérieur et les bouches (le dessous du plancher est fermé)
         kc = max(2, int((fin - debut) / 2.0))
         sc = [debut + (fin - debut) * i / kc for i in range(kc + 1)]
         col = collision.materiaux[0]
-        E.bande(collision, [anneau(c, s, R_IN, 16) for s in sc], lambda i, j: col)
+        c0 = math.degrees(math.acos(PONT / R_IN))
+        voute = [c0 + (360 - 2 * c0) * j / 12 for j in range(13)]
+        E.bande(collision, [[self.autour(s, th, R_IN) for th in voute] for s in sc], lambda i, j: col)
+        E.bande(collision, [[self.autour(s, -c0, R_IN), self.autour(s, c0, R_IN)] for s in sc], lambda i, j: col)
         E.bande(collision, [anneau(c, s, R_OUT, 16, sens=-1) for s in sc], lambda i, j: col)
         for s_bout, vers in ((debut, -1), (fin, 1)):
-            ri, re = anneau(c, s_bout, R_IN, 16), anneau(c, s_bout, R_OUT, 16)
-            for j in range(16):
-                E.face_vers(collision, col, [ri[j], ri[j + 1], re[j + 1], re[j]], c.tangente(s_bout) * vers)
+            for j in range(12):
+                E.face_vers(collision, col, [self.autour(s_bout, voute[j], R_IN), self.autour(s_bout, voute[j + 1], R_IN),
+                                             self.autour(s_bout, voute[j + 1], R_OUT), self.autour(s_bout, voute[j], R_OUT)],
+                            c.tangente(s_bout) * vers)
+            E.face_vers(collision, col, [self.autour(s_bout, c0, R_IN)]
+                        + [self.autour(s_bout, th, R_OUT) for th in (c0, 40.0, 15.0, 0.0, -15.0, -40.0, -c0)]
+                        + [self.autour(s_bout, -c0, R_IN)], c.tangente(s_bout) * vers)
 
     # --- l'eau des bassins (une surface par bassin) ----------------------------------------------
     def eaux(self):
@@ -976,7 +1277,8 @@ class Niveau:
         pl = self.plan
         x0, x1, y0, y1 = pl.x0, pl.x1, pl.y0, pl.y1
         murs = D.Lot("Murs du batiment", [])
-        bas, haut, bande = D.mat("111827", 0.6, 0.2), [D.mat(SOMBRE, 0.7, 0.1), D.mat("0E1420", 0.7, 0.1)], D.mat(LED, 0.4, 0.3, emission=0.8)
+        bas, haut = D.mat("111827", 0.6, 0.2, matiere="beton"), [D.mat(SOMBRE, 0.7, 0.1, matiere="beton"), D.mat("0E1420", 0.7, 0.1, matiere="beton")]
+        bande = D.mat(LED, 0.4, 0.3, emission=0.8, matiere="lampe")
         coins = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
         centre = Vector(((x0 + x1) / 2, (y0 + y1) / 2, 0))
         for (ax, ay), (bx, by) in zip(coins, coins[1:]):
@@ -994,8 +1296,8 @@ class Niveau:
         self.piliers = []   # pas de piliers : le hall est un grand espace sombre (comme sur les photos)
         # plafond avec poutres ; verrière au-dessus du lagon des tortues
         toit = D.Lot("Plafond", [])
-        plafond, poutre = D.mat("0A0E17", 0.7, 0.1), D.mat("121826", 0.5, 0.3)
-        spot = D.mat("FFE6BF", 0.3, 0.0, emission=4.0)
+        plafond, poutre = D.mat("0A0E17", 0.7, 0.1, matiere="beton"), D.mat("121826", 0.5, 0.3, matiere="metal")
+        spot = D.mat("FFE6BF", 0.3, 0.0, emission=4.0, matiere="lampe")
         verriere = D.Lot("Verre verriere", [mat_verre("Verre verriere", "DDF6FF", 0.2)])
         pas = 12.0
         nx, ny = int(round((x1 - x0) / pas)), int(round((y1 - y0) / pas))
@@ -1040,6 +1342,145 @@ class Niveau:
                 return False
         return self.occupe.libre(x, y, r, marge)
 
+    # --- la rocaille du bassin de la baleine : on ne coupe plus la boucle ------------------------------
+    def champ_rocaille(self, x, y):
+        """Positif dans la rocaille. Une crête sur la ligne à mi-chemin entre l'aller et le retour de la boucle (2,8 m
+        d'épaisseur, jamais à moins de 6,75 m de l'axe de la piste : elle mord 1,25 m sur le bord là où les deux bouts se
+        touchent), et un massif au milieu de la boucle, à 12 m de la piste et plus. Coupé au mur du bassin et autour des
+        tubes."""
+        _ca, ka, da = self.roc_aller[0].find((x, y, 0))
+        _cb, kb, db = self.roc_retour[0].find((x, y, 0))
+        d = min(da, db)
+        f = -1e9
+        if self.roc_retour[1][kb] - self.roc_aller[1][ka] > 60.0:
+            f = min(1.4 - abs(da - db) / 2, d - 6.75, 14.0 - d)
+        if d > 12.0 and dans_polygone(x, y, self.roc_boucle):
+            f = max(f, d - 12.0)
+        if f < -3.0:
+            return f
+        f = min(f, self.plan.profondeur("baleine", x, y) + 0.15)
+        for _co, k, dh in self.arbre_axes.find_range((x, y, 0), R_OUT + 3.0):
+            a = self.axes[k]
+            s_k, s_debut, s_fin, th = self.axes_s[k]
+            le_long = s_k + (x - a.x) * th.x + (y - a.y) * th.y
+            if s_debut <= le_long <= s_fin:
+                f = min(f, dh - R_OUT - 0.3)
+        return f
+
+    def rocaille(self, collision):
+        """Massif de rocaille dans la boucle du bassin de la baleine, et une crête qui le relie au mur du bassin des requins,
+        entre l'aller et le retour : elle sort de l'eau, et sa collision monte à 34 m. Avant (jusqu'au 2026-12-11), juste
+        après la ligne d'arrivée, on coupait tout droit vers l'entrée du tunnel des requins (les deux bouts de la boucle
+        se touchent : 16 m d'axe à axe au plus près)."""
+        c, L, h = self.c, self.c.longueur, self.hasard
+        s_sommet = self.so(40)
+
+        def arbre(a, b):
+            n = int((b - a) * 2) + 1
+            ss = [a + (b - a) * k / (n - 1) for k in range(n)]
+            t = kdtree.KDTree(n)
+            for k, s in enumerate(ss):
+                p = c.centre(s)
+                t.insert((p.x, p.y, 0), k)
+            t.balance()
+            return t, ss
+
+        a0, a1 = self.s_B1 - L, self.s_A0
+        self.roc_aller, self.roc_retour = arbre(a0, s_sommet), arbre(s_sommet, a1)
+        self.roc_boucle = [c.centre(a0 + (a1 - a0) * k / 400) for k in range(401)]
+        pas = 1.0
+        x0 = min(p.x for p in self.roc_boucle) - 26
+        y0 = min(p.y for p in self.roc_boucle) - 26
+        nx = int((max(p.x for p in self.roc_boucle) + 26 - x0) / pas)
+        ny = int((max(p.y for p in self.roc_boucle) + 26 - y0) / pas)
+        val = [[-self.champ_rocaille(x0 + i * pas, y0 + j * pas) for j in range(ny + 1)] for i in range(nx + 1)]
+        self.rocaille_cases = [(x0 + i * pas, y0 + j * pas) for i in range(nx + 1) for j in range(ny + 1) if val[i][j] < 1.0]
+        tours = []
+        for chaine in chainer(bords_champ(val, nx, ny, x0, y0, pas)):
+            if len(chaine) < 8 or (chaine[0] - chaine[-1]).length > 1e-3:
+                continue
+            tour = simplifier(chaine, 0.12)[:-1]
+            if aire(tour) > 4.0:
+                fin_tour = []   # des côtés de 1,4 m au plus, pour que la falaise se bosselle
+                for i, p in enumerate(tour):
+                    q = tour[(i + 1) % len(tour)]
+                    n = max(1, math.ceil((q - p).length / 1.4))
+                    fin_tour += [p.lerp(q, k / n) for k in range(n)]
+                tours.append(fin_tour)
+        info(f"rocaille : {len(tours)} contour(s), {sum(len(t) for t in tours)} points, {len(self.rocaille_cases)} cases")
+        roches = [D.mat(x, 0.9, 0.0, matiere="roche") for x in ROCHE]
+        lot = D.Lot("Rocaille", [])
+        z_bas = min(self.z(p.x, p.y) for t in tours for p in t) - 1.5
+        # anneaux de la falaise : (hauteur, avancée) ; le pied s'étale en éboulis, le haut rentre un peu
+        niveaux = [(z_bas, 0.5), (0.4, 0.5), (2.6, 0.25), (6.0, 0.0), (10.0, 0.12), (14.0, -0.05), (18.0, 0.1), (21.5, -0.05),
+                   (24.6, 0.05), (26.8, -0.3)]
+        haut = []
+        for tour in tours:
+            n = len(tour)
+            normales = []
+            for i in range(n):
+                a, b, p = tour[i - 1], tour[i], tour[(i + 1) % n]
+                n1 = Vector((b.y - a.y, a.x - b.x, 0)).normalized()
+                n2 = Vector((p.y - b.y, b.x - p.x, 0)).normalized()
+                normales.append((n1 + n2).normalized() if (n1 + n2).length > 1e-6 else n1)
+            rangs = []
+            for z, avance in niveaux:
+                amp = 0.6 if z < 22 else 0.35
+                rang = []
+                for p, nn in zip(tour, normales):
+                    bosse = amp * 1.6 * noise.noise(Vector((p.x * 0.21, p.y * 0.21, z * 0.09 + 7.3)))
+                    rang.append(Vector((p.x, p.y, z)) + nn * (avance + bosse))
+                rangs.append(rang)
+            for r in range(len(rangs) - 1):
+                for i in range(n):
+                    quad = [rangs[r][i], rangs[r][(i + 1) % n], rangs[r + 1][(i + 1) % n], rangs[r + 1][i]]
+                    m = roches[int((noise.noise(E.centre_face(quad) * 0.13) + 1) * 2.6) % len(roches)]
+                    E.face_vers(lot, m, quad, normales[i] + normales[(i + 1) % n])
+            haut.append(rangs[-1])
+        # le dessus (plat, couvert de blocs)
+        pts = [p for rang in haut for p in rang]
+        for tri in tessellate_polygon([[tuple(p) for p in rang] for rang in haut]):
+            E.face_vers(lot, roches[0], [pts[k] for k in tri], Vector((0, 0, 1)))
+        dessus = NL.Occupation(6.0)
+        for _ in range(6000):
+            x, y = h.choice(self.rocaille_cases)
+            x, y = x + h.uniform(-0.5, 0.5), y + h.uniform(-0.5, 0.5)
+            prof = -self.champ_rocaille(x, y)
+            if prof > -0.6:
+                continue
+            r = min(2.8, 0.9 - prof * 0.6) * h.uniform(0.8, 1.1)
+            if not dessus.libre(x, y, r, marge=-0.6 * r):
+                continue
+            dessus.ajouter(x, y, r)
+            lot.ico(h.choice(roches), (x, y, 26.3 + h.uniform(-0.4, 0.8)), r, echelle=(1, h.uniform(0.75, 1.0), h.uniform(0.6, 0.9)),
+                    rotation=Quaternion((0, 0, 1), h.uniform(0, 6.3)), subdivisions=1, bosses=0.3, graine=h.uniform(0, 100))
+        # quelques coraux et anémones accrochés aux flancs
+        avant = D.MATIERE_DEFAUT
+        D.MATIERE_DEFAUT = "corail"
+        for k in range(9):
+            tour = h.choice(tours)
+            i = h.randrange(len(tour))
+            a, b = tour[i], tour[(i + 1) % len(tour)]
+            nn = Vector((b.y - a.y, a.x - b.x, 0)).normalized()
+            z = h.uniform(1.0, 19.0)
+            q = a.lerp(b, 0.5) + nn * 0.3 + Vector((0, 0, z))
+            if k % 3 == 0:
+                anemone_legere(lot, q, h.uniform(0.9, 1.4), h.choice(["FF6F91", A.VIOLET, A.ORANGE]), A.JAUNE, h)
+            elif k % 3 == 1:
+                D.eventail(lot, q, h.uniform(1.4, 2.2), h.choice(D.CORAUX), h)
+            else:
+                corail_branchu_leger(lot, q, h.uniform(1.6, 2.4), h.choice(D.CORAUX), h)
+        D.MATIERE_DEFAUT = avant
+        lot.fin(lisse=True)
+        # collision : le contour, du sable jusqu'à 34 m (on ne passe pas par-dessus en sautant hors de l'eau)
+        col = collision.materiaux[0]
+        for tour in tours:
+            t2 = simplifier(tour + [tour[0]], 0.3)[:-1]
+            for i in range(len(t2)):
+                a, b = t2[i], t2[(i + 1) % len(t2)]
+                E.face_vers(collision, col, [Vector((a.x, a.y, z_bas)), Vector((b.x, b.y, z_bas)), Vector((b.x, b.y, 34.0)),
+                                             Vector((a.x, a.y, 34.0))], Vector((b.y - a.y, a.x - b.x, 0)))
+
     def semer(self, nom, nombre, r_min, r_max, haut_rel, faire, essais=4000):
         h = self.hasard
         pl = self.plan
@@ -1062,6 +1503,9 @@ class Niveau:
     def decor_bassins(self):
         h = self.hasard
         self.occupe = NL.Occupation(10.0)
+        self.pitons = []
+        for x, y in self.rocaille_cases:   # rien dans la rocaille
+            self.occupe.ajouter(x, y, 1.0)
         lot = D.Lot("Decor des bassins", [])
         verts = (D.mat("2FA35A", 0.4, 0.4), D.mat("7CF07C", 0.4, 0.4))
         algue_tige, algue_feuille = D.mat("5B6A2A", 0.6, 0.2), D.mat("8A9A3A", 0.6, 0.2)
@@ -1083,38 +1527,45 @@ class Niveau:
         n = 9
         for k in range(n):
             za, zb = z0 - 1 + (zt - z0) * k / n, z0 - 1 + (zt - z0) * (k + 1) / n
-            lot.ico(D.mat(ROCHE[k % len(ROCHE)], 0.85, 0.0), (cx, cy, (za + zb) / 2), r_col * (1.15 - 0.25 * (k % 2)),
+            lot.ico(D.mat(ROCHE[k % len(ROCHE)], 0.85, 0.0, matiere="roche"), (cx, cy, (za + zb) / 2), r_col * (1.15 - 0.25 * (k % 2)),
                     echelle=(1, 1, (zb - za) / r_col * 0.75), subdivisions=2, bosses=0.25, graine=k * 1.7)
-        for k in range(26):
+        for k in range(18):
             a, z = h.uniform(0, 2 * math.pi), h.uniform(z0 + 2, zt - 2)
             p = Vector((cx + math.cos(a) * r_col * 0.95, cy + math.sin(a) * r_col * 0.95, z))
             if k % 3 == 0:
-                D.anemone(lot, p, 1.4, h.choice(["FF6F91", A.VIOLET]), A.JAUNE, h)
+                anemone_legere(lot, p, 1.4, h.choice(["FF6F91", A.VIOLET]), A.JAUNE, h)
             else:
-                D.corail_branchu(lot, p, h.uniform(2.0, 3.2), h.choice(D.CORAUX), h)
+                with MatiereParDefaut("corail"):
+                    corail_branchu_leger(lot, p, h.uniform(2.0, 3.2), h.choice(D.CORAUX), h)
         self.occupe.ajouter(cx, cy, r_col + 1)
         info("colonne de corail", f"r = {r_col:.1f} m")
 
         def rocher(x, y, z, r, nom=None):
-            D.rocher(lot, (x, y, z), r, h.choice(ROCHE), h)
+            with MatiereParDefaut("roche"):
+                D.rocher(lot, (x, y, z), r, h.choice(ROCHE), h)
 
         def piton(x, y, z, r):
             """Piton de rocaille (comme dans les grands bassins) : des blocs anguleux qui se chevauchent, de plus en plus fins."""
             hauteur = 3.0 * r
+            self.pitons.append((x, y, r))
             for k in range(7):
                 t = k / 7
                 rr = r * (1 - 0.6 * t) * h.uniform(0.8, 1.1)
                 q = (x + h.uniform(-0.35, 0.35) * r * (0.3 + t), y + h.uniform(-0.35, 0.35) * r * (0.3 + t), z + hauteur * t * 0.95)
-                lot.ico(D.mat(h.choice(ROCHE), 0.9, 0.0), q, rr, echelle=(h.uniform(0.8, 1.1), h.uniform(0.7, 1.0), h.uniform(0.7, 1.0)),
+                lot.ico(D.mat(h.choice(ROCHE), 0.9, 0.0, matiere="roche"), q, rr, echelle=(h.uniform(0.8, 1.1), h.uniform(0.7, 1.0), h.uniform(0.7, 1.0)),
                         rotation=Quaternion((0, 0, 1), h.uniform(0, 6.3)) @ Quaternion((1, 0, 0), h.uniform(-0.3, 0.3)),
                         subdivisions=1, bosses=0.35, graine=h.uniform(0, 100))
 
         def corail(x, y, z, r):
+            with MatiereParDefaut("corail"):
+                corail_brut(x, y, z, r)
+
+        def corail_brut(x, y, z, r):
             choix = h.random()
             if choix < 0.25:
-                D.corail_cerveau(lot, [D.mat(h.choice(D.CORAUX), 0.6, 0.2)], (x, y, z), r, h)
+                D.corail_cerveau(lot, [D.mat(h.choice(D.CORAUX), 0.6, 0.2, matiere="corail")], (x, y, z), r, h)
             elif choix < 0.5:
-                D.corail_branchu(lot, (x, y, z), r * 1.6, h.choice(D.CORAUX), h)
+                corail_branchu_leger(lot, (x, y, z), r * 1.6, h.choice(D.CORAUX), h)
             elif choix < 0.65:
                 D.corail_table(lot, (x, y, z + r * 0.6), r, h.choice(D.CORAUX), h.choice(D.CORAUX), h)
             elif choix < 0.8:
@@ -1123,8 +1574,8 @@ class Niveau:
                 D.eventail(lot, (x, y, z), r, h.choice(D.CORAUX), h)
 
         def algue(x, y, z, r):
-            for _ in range(h.randint(2, 4)):
-                D.algue(lot, (x + h.uniform(-r, r) * 0.5, y + h.uniform(-r, r) * 0.5, z - 0.2), h.uniform(8, 16), h,
+            for _ in range(h.randint(2, 3)):
+                algue_legere(lot, (x + h.uniform(-r, r) * 0.5, y + h.uniform(-r, r) * 0.5, z - 0.2), h.uniform(8, 16), h,
                         algue_tige, algue_feuille)
 
         def herbier(x, y, z, r):
@@ -1145,9 +1596,9 @@ class Niveau:
         compte["tortues"] = (self.semer("tortues", 30, 2.0, 4.0, 1.0, herbier), self.semer("tortues", 14, 2.0, 4.5, 1.0, rocher),
                              self.semer("tortues", 10, 1.8, 2.8, 1.5, corail))
         # récif : plein de coraux et d'anémones
-        compte["recif"] = (self.semer("recif", 70, 1.8, 3.6, 1.6, corail), self.semer("recif", 10, 2.5, 5.0, 1.0, rocher),
+        compte["recif"] = (self.semer("recif", 52, 1.8, 3.6, 1.6, corail), self.semer("recif", 10, 2.5, 5.0, 1.0, rocher),
                            self.semer("recif", 14, 1.2, 1.8, 1.5,
-                                      lambda x, y, z, r: D.anemone(lot, (x, y, z + 0.3), r, h.choice(["FF6F91", A.VIOLET, A.ORANGE]),
+                                      lambda x, y, z, r: anemone_legere(lot, (x, y, z + 0.3), r, h.choice(["FF6F91", A.VIOLET, A.ORANGE]),
                                                                    A.JAUNE, h)))
         lot.fin()
         info("decor des bassins", compte)
@@ -1156,21 +1607,38 @@ class Niveau:
         h, pl, c = self.hasard, self.plan, self.c
         so = self.so
         self.nageurs = []
-        # la baleine, au-dessus de l'intérieur de la boucle du bas
-        pts = [c.centre(s) for s in range(int(so(33)), int(so(45)), 2)]
-        bx, by = sum(p.x for p in pts) / len(pts), sum(p.y for p in pts) / len(pts)
+        # la baleine : entre la piste et la grande vitre, dans le sens de la course (le milieu de la boucle est en rocaille)
+        m, dn, _dr = self.vitre
+        s_vitre = c.distance(m.x, m.y)[1] * c.pas
+        L_b, z_b = 24.0, 13.0
         meilleur = None
-        for i in range(-12, 13):
-            for j in range(-12, 13):
-                x, y = bx + i * 1.5, by + j * 1.5
-                d = c.distance(x, y)[0]
-                if pl.proprietaire(x, y) == "baleine" and (meilleur is None or d > meilleur[0]):
-                    meilleur = (d, x, y)
-        _d, bx, by = meilleur
-        # sens : le long de la boucle
-        u = (c.centre(so(39)) - c.centre(so(47)))
-        self.nageurs.append(baleine(Vector((bx, by, 13.0)), 30.0, cap_de(u) + 0.25, tangage=0.06))
-        info(f"baleine en ({bx:.0f}, {by:.0f}), a {_d:.0f} m de la piste")
+        for ds in range(-60, 61, 3):
+            s = s_vitre + ds
+            t = c.tangente(s)
+            plat = Vector((t.x, t.y, 0)).normalized()
+            for lat in range(11, 22):
+                for cote in (-1, 1):
+                    p = c.position(s, cote * lat)
+                    if (p - m).length > (c.centre(s) - m).length:
+                        continue   # du côté de la vitre seulement
+                    marge = 1e9
+                    for k in range(-5, 6):
+                        q = p + plat * (L_b * 0.5 * k / 5)
+                        # (pas au-dessus d'un piton de rocaille : ils montent jusqu'à 13 m)
+                        if pl.proprietaire(q.x, q.y) != "baleine" or self.champ_rocaille(q.x, q.y) > -2.0 \
+                                or any((q.x - px) ** 2 + (q.y - py) ** 2 < (pr + 3.5) ** 2 for px, py, pr in self.pitons):
+                            marge = -1
+                            break
+                        marge = min(marge, pl.profondeur("baleine", q.x, q.y) - 5.0, c.distance(q.x, q.y)[0] - 12.0)
+                    if marge >= 0 and (meilleur is None or marge - abs(ds) * 0.05 > meilleur[0]):
+                        meilleur = (marge - abs(ds) * 0.05, p, plat, s)
+        if meilleur is None:   # repli : à l'ancienne place
+            info("ATTENTION : pas de place pour la baleine le long de la vitre")
+            meilleur = (0, c.position(so(40), 14.0), Vector((1, 0, 0)), so(40))
+        _sc, p, plat, s_b = meilleur
+        self.nageurs.append(baleine(Vector((p.x, p.y, z_b)), L_b, cap_de(plat), tangage=0.05))
+        self.place_baleine = (Vector((p.x, p.y, z_b)), plat, s_b)
+        info(f"baleine en ({p.x:.0f}, {p.y:.0f}), s = {s_b:.0f}, a {c.distance(p.x, p.y)[0]:.0f} m de la piste")
         # requins autour de la spirale : loin des tunnels et des murs
         places = []
         for _ in range(3000):
@@ -1232,7 +1700,7 @@ class Niveau:
         couleurs = {"baleine": ["C8D4DC", "A9BCC9", "C8D4DC", "FFD23F"],
                     "recif": ["FF6F91", "FFE500", "0FCFFE", "FF9400", "B98CFF", "7CF07C"],
                     "tortues": ["FFD23F", "8FD8F0"], "requins": ["C8D4DC", "9FB3C2"]}
-        nombres = {"baleine": 18, "recif": 24, "tortues": 8, "requins": 10}
+        nombres = {"baleine": 15, "recif": 20, "tortues": 8, "requins": 9}
         for nom, nombre in nombres.items():
             fait = 0
             for _ in range(4000):
@@ -1252,7 +1720,7 @@ class Niveau:
                         continue
                 a = h.uniform(0, 2 * math.pi)
                 grand = nom in ("baleine", "requins")
-                D.banc_de_poissons(lot, p, (math.cos(a), math.sin(a), 0), h.randint(14, 22) if grand else h.randint(7, 12),
+                banc_simple(lot, p, (math.cos(a), math.sin(a), 0), h.randint(14, 22) if grand else h.randint(7, 12),
                                    h.choice(couleurs[nom]), h, taille=h.uniform(0.7, 1.1) if grand else h.uniform(0.9, 1.5))
                 fait += 1
         fait = 0
@@ -1291,8 +1759,8 @@ class Niveau:
         eau = BASSINS["tortues"]["eau"]
         zs = self.hauteur("tortues", x, y)
         demi = (eau + 1.4 - zs) / 2 + 0.5
-        lot.sphere(D.mat("FBE7C6", 0.8, 0.0), (x, y, zs - 0.5 + demi), r, echelle=(1, 1, demi / r), segments=28, anneaux=14)
-        lot.sphere(D.mat("F6DDB5", 0.8, 0.0), (x, y, eau + 0.4), r * 0.7, echelle=(1, 1, 0.3), segments=24, anneaux=10)
+        lot.sphere(D.mat("FBE7C6", 0.8, 0.0, matiere="sable"), (x, y, zs - 0.5 + demi), r, echelle=(1, 1, demi / r), segments=28, anneaux=14)
+        lot.sphere(D.mat("F6DDB5", 0.8, 0.0, matiere="sable"), (x, y, eau + 0.4), r * 0.7, echelle=(1, 1, 0.3), segments=24, anneaux=10)
         D.palmier(lot, (x + 0.6, y, eau + 1.0), 9.0, h)
         D.tortue(lot, (x - r * 0.5, y + r * 0.2, eau + 1.2), 1.6, 0.8, h, tangage=0.0)
         lot.fin()
@@ -1304,8 +1772,8 @@ class Niveau:
         lot = D.Lot("Mobilier du hall", [])
         gens = D.Lot("Visiteurs", [])
         z0 = SOL_HALL
-        self.ecran = D.mat("CFEFFF", 0.3, 0.2, emission=3.0)
-        led = D.mat(LED, 0.3, 0.3, emission=2.0)
+        self.ecran = D.mat("CFEFFF", 0.3, 0.2, emission=3.0, matiere="lampe")
+        led = D.mat(LED, 0.3, 0.3, emission=2.0, matiere="lampe")
         interdits = []   # (centre, rayon) : gradins, accueil, boutique
 
         def dans_hall(p, r):
@@ -1387,7 +1855,7 @@ class Niveau:
         # des visiteurs le long des vitres (seuls ou en petits groupes), tournés vers les bassins
         debout = []
         bancs = 0
-        bois, pied = D.mat("3A2E26", 0.6, 0.2), D.mat("0E131E", 0.4, 0.6)
+        bois, pied = D.mat("3A2E26", 0.6, 0.2, matiere="bois"), D.mat("0E131E", 0.4, 0.6, matiere="metal")
         for nom, pts in self.tours_hall:
             if BASSINS[nom]["fond"] > 5:
                 continue
@@ -1452,7 +1920,7 @@ class Niveau:
         def P(av, lat, haut):
             return bassin + f * (av * H) + l * (lat * H) + z * (haut * H)
 
-        haut_m, bas_m = D.mat(h.choice(HAUTS), 0.7, 0.1), D.mat(h.choice(BAS), 0.7, 0.1)
+        haut_m, bas_m = D.mat(h.choice(HAUTS), 0.7, 0.1, matiere="tissu"), D.mat(h.choice(BAS), 0.7, 0.1, matiere="tissu")
         peau, cheveux, chaussure = D.mat(h.choice(PEAUX), 0.55, 0.1), D.mat(h.choice(CHEVEUX), 0.6, 0.1), D.mat("15151A", 0.5, 0.2)
         for s in (-1, 1):
             hanche = P(0, s * 0.06, 0.0)
@@ -1488,7 +1956,7 @@ class Niveau:
         """Gradins face à la grande vitre de la baleine, avec du monde assis dessus. Renvoie le nombre de rangs."""
         h, pl = self.hasard, self.plan
         rot = Quaternion((0, 0, 1), cap_de(dn))
-        marches = [D.mat("161C29", 0.6, 0.2), D.mat("1B2231", 0.6, 0.2)]
+        marches = [D.mat("161C29", 0.6, 0.2, matiere="beton"), D.mat("1B2231", 0.6, 0.2, matiere="beton")]
         largeur, prof = 26.0, 2.5
         n = 0
         for k in range(4):
@@ -1515,11 +1983,11 @@ class Niveau:
         lot = D.Lot("Panneau " + texte, [])
         rot = Quaternion((0, 0, 1), cap)
         largeur = 2.2 * len(texte) + 4
-        lot.boite(D.mat("0E131E", 0.4, 0.3), p, (largeur, 0.6, 4.4), rotation=rot)
-        lot.boite(D.mat(couleur, 0.4, 0.3, emission=1.5), p + Vector((0, 0, -2.3)), (largeur, 0.7, 0.15), rotation=rot)
+        lot.boite(D.mat("0E131E", 0.4, 0.3, matiere="metal"), p, (largeur, 0.6, 4.4), rotation=rot)
+        lot.boite(D.mat(couleur, 0.4, 0.3, emission=1.5, matiere="lampe"), p + Vector((0, 0, -2.3)), (largeur, 0.7, 0.15), rotation=rot)
         for dx in (-largeur / 2 + 1, largeur / 2 - 1):
             q = p + rot @ Vector((dx, 0, 0))
-            lot.cone(D.mat("1A202C", 0.4, 0.6), q + Vector((0, 0, 2.2)), Vector((q.x, q.y, TOIT)), 0.08, 0.08, segments=5)
+            lot.cone(D.mat("1A202C", 0.4, 0.6, matiere="metal"), q + Vector((0, 0, 2.2)), Vector((q.x, q.y, TOIT)), 0.08, 0.08, segments=5)
         lot.fin()
         face = rot @ Vector((0, -1, 0))
         for sens in (-1, 1):
@@ -1530,36 +1998,36 @@ class Niveau:
 
     def accueil(self, lot, p):
         """Comptoir d'accueil sombre, liseré lumineux, tourniquets et le nom de l'aquarium."""
-        lot.boite(D.mat("1A2233", 0.4, 0.4), p + Vector((0, 0, 1.5)), (16.0, 3.0, 3.0))
-        lot.boite(D.mat("2A3346", 0.3, 0.5), p + Vector((0, 0, 3.1)), (16.4, 3.4, 0.3))
-        lot.boite(D.mat(LED, 0.4, 0.3, emission=2.0), p + Vector((0, -1.55, 2.6)), (15.0, 0.1, 0.12))
+        lot.boite(D.mat("1A2233", 0.4, 0.4, matiere="bois"), p + Vector((0, 0, 1.5)), (16.0, 3.0, 3.0))
+        lot.boite(D.mat("2A3346", 0.3, 0.5, matiere="pierre"), p + Vector((0, 0, 3.1)), (16.4, 3.4, 0.3))
+        lot.boite(D.mat(LED, 0.4, 0.3, emission=2.0, matiere="lampe"), p + Vector((0, -1.55, 2.6)), (15.0, 0.1, 0.12))
         for k in range(5):
             q = p + Vector((-10 + 5 * k, -9.0, 0))
-            lot.cone(D.mat("3A414D", 0.25, 0.9), q, q + Vector((0, 0, 2.6)), 0.6, 0.6, segments=10)
-            lot.boite(D.mat("3A414D", 0.25, 0.9), q + Vector((1.2, 0, 2.0)), (2.2, 0.15, 0.15))
+            lot.cone(D.mat("3A414D", 0.25, 0.9, matiere="metal"), q, q + Vector((0, 0, 2.6)), 0.6, 0.6, segments=10)
+            lot.boite(D.mat("3A414D", 0.25, 0.9, matiere="metal"), q + Vector((1.2, 0, 2.0)), (2.2, 0.15, 0.15))
         o = A.etiquette("ACCUEIL", p + Vector((0, -1.6, 5.0)), taille=2.2, hexa="DDF4FF")
         o.rotation_euler = (math.radians(90), 0, 0)
         o.data.extrude = 0.05
         o = A.etiquette(NOM, p + Vector((0, 0, 14.0)), taille=4.0, hexa="DDF4FF")
         o.rotation_euler = (math.radians(90), 0, 0)
         o.data.extrude = 0.2
-        lot.boite(D.mat("0E131E", 0.4, 0.3), p + Vector((0, 0.5, 15.4)), (62.0, 0.6, 7.0))
-        lot.boite(D.mat(LED, 0.4, 0.3, emission=1.5), p + Vector((0, 0.2, 11.8)), (62.0, 0.5, 0.15))
+        lot.boite(D.mat("0E131E", 0.4, 0.3, matiere="metal"), p + Vector((0, 0.5, 15.4)), (62.0, 0.6, 7.0))
+        lot.boite(D.mat(LED, 0.4, 0.3, emission=1.5, matiere="lampe"), p + Vector((0, 0.2, 11.8)), (62.0, 0.5, 0.15))
         for dx in (-29, 29):
-            lot.cone(D.mat("1A202C", 0.4, 0.6), p + Vector((dx, 0.5, 18.9)), p + Vector((dx, 0.5, TOIT - SOL_HALL)), 0.1, 0.1, segments=5)
+            lot.cone(D.mat("1A202C", 0.4, 0.6, matiere="metal"), p + Vector((dx, 0.5, 18.9)), p + Vector((dx, 0.5, TOIT - SOL_HALL)), 0.1, 0.1, segments=5)
 
     def boutique(self, lot, p):
         """Boutique : étagères sombres pleines de peluches (baleines, requins, tortues, poissons-globes)."""
         h = self.hasard
-        etagere = D.mat("1E2433", 0.4, 0.3)
+        etagere = D.mat("1E2433", 0.4, 0.3, matiere="metal")
         for k in range(3):
             q = p + Vector((-12 + 12 * k, 0, 0))
             lot.boite(etagere, q + Vector((0, 0, 3.0)), (9.0, 2.4, 6.0))
             for niveau in (2.2, 4.4, 6.6):
-                lot.boite(D.mat("FFE6BF", 0.3, 0.0, emission=1.5), q + Vector((0, -1.0, niveau - 0.15)), (8.6, 0.3, 0.06))
+                lot.boite(D.mat("FFE6BF", 0.3, 0.0, emission=1.5, matiere="lampe"), q + Vector((0, -1.0, niveau - 0.15)), (8.6, 0.3, 0.06))
                 for i in range(4):
                     r = h.uniform(0.6, 0.9)
-                    m = D.mat(h.choice(["3D6FD6", "7E8C99", "2E9E62", A.JAUNE, "FF6F91"]), 0.6, 0.1)
+                    m = D.mat(h.choice(["3D6FD6", "7E8C99", "2E9E62", A.JAUNE, "FF6F91"]), 0.6, 0.1, matiere="papier")
                     lot.sphere(m, q + Vector((-3.2 + i * 2.1, -1.3, niveau + r * 0.5)), r, echelle=(1.3, 1, 1), segments=12, anneaux=6)
         o = A.etiquette("BOUTIQUE", p + Vector((0, -1.5, 9.5)), taille=2.4, hexa="DDF4FF")
         o.rotation_euler = (math.radians(90), 0, 0)
@@ -1575,8 +2043,8 @@ class Niveau:
         centre.z = BASSINS["tortues"]["eau"] + 1.5
         R = 5.5
         lot = D.Lot("Cerceau du lagon", [])
-        lot.tore(D.mat(A.ORANGE, 0.25, 0.6, emission=1.5), centre, R, 0.7, direction=plat, segments=(48, 12))
-        jaune = D.mat(A.JAUNE, 0.25, 0.6, emission=1.5)
+        lot.tore(D.mat(A.ORANGE, 0.25, 0.6, emission=1.5, matiere="plastique"), centre, R, 0.7, direction=plat, segments=(48, 12))
+        jaune = D.mat(A.JAUNE, 0.25, 0.6, emission=1.5, matiere="plastique")
         e1, e2 = c.normale(s), Vector((0, 0, 1))
         for k in range(10):
             a = 2 * math.pi * k / 10
@@ -1600,6 +2068,132 @@ class Niveau:
             s, k = s + 10, k + 1
         lot.fin()
 
+    # --- éclairage du jeu (cuit dans Unity : ConstructeurEclairage) -------------------------------------
+    def profondeur(self, x, y, z):
+        """Mètres d'eau au-dessus d'un point du décor (0 au sec) : le jeu y dessine les caustiques et teinte la lumière.
+        Dans un tunnel (plancher, murets, arceaux) : < 0, caustiques mais pas d'absorption (la lumière vient des lampes du
+        tunnel)."""
+        p = Vector((x, y, z))
+        for cy in self.cylindres:
+            _co, i, d = cy.arbre.find(p)
+            if d < R_VERRE + 0.05 and cy.dedans(p, R_VERRE + 0.05 - cy.rayon):
+                return -5.0
+        nom = self.plan.proprietaire(x, y)
+        if nom == HALL:
+            return 0.0
+        return max(0.0, BASSINS[nom]["eau"] - z)
+
+    def eclairage_jeu(self):
+        """Section « eclairage » du JSON : soleil par la verrière, lampes dans les bassins (à mi-hauteur, loin des tunnels et
+        des vitres : une lampe cuite trop près d'une surface la brûle), lampes dans les tunnels, sondes de reflets."""
+        pl, c = self.plan, self.c
+        # lampes presque blanches : le bleu de l'eau, c'est l'absorption du shader du décor et la brume ; une lampe bleue
+        # teintait aussi les persos (le poisson-globe sortait kaki)
+        couleurs = {"baleine": "FFF4E6", "requins": "F4F7FF", "recif": "FFF8EC", "tortues": "FFF3DC"}
+        lampes = []
+        # Unity (pipeline intégré) cuit les lampes avec l'atténuation « legacy » 1 / (1 + 25 d² / portée²) : très plate, une
+        # lampe qui porte loin éclaire presque autant à 30 m qu'à 10 m. Portée courte (un peu plus que la hauteur d'eau), et la
+        # force de chaque bassin est calculée pour que le sable reçoive LUMIERE_SABLE en lumière directe (les rebonds
+        # s'ajoutent). Avec 4,5 et des portées de 70 m, les sondes montaient à 10-20 (l'égout est vers 1).
+        # Et le projet compte l'intensité des lumières en gamma (GraphicsSettings : m_LightsUseLinearIntensity à 0, à ne pas
+        # changer : les autres circuits sont réglés comme ça) : Unity l'élève à la puissance 2,2. On écrit donc force^(1/2,2).
+        LUMIERE_SABLE = 0.9
+
+        def gamma(force):
+            return round(force ** (1 / 2.2), 3)
+
+        def recue(lps, q, portee):
+            total = 0.0
+            for lp in lps:
+                v = lp - q
+                d = v.length
+                if d < portee:
+                    total += max(0.0, v.z / max(d, 1e-3)) / (1 + 25 * (d / portee) ** 2)
+            return total
+
+        for nom in ("baleine", "requins", "recif"):
+            fond, eau = BASSINS[nom]["fond"], BASSINS[nom]["eau"]
+            z = eau - 4.0      # sous la surface : la lumière des rampes du plafond, qui traverse l'eau
+            pas = 16.0
+            portee = (z - fond) + 12.0
+            ici = []
+            for i in range(int((pl.x1 - pl.x0) / pas) + 1):
+                for j in range(int((pl.y1 - pl.y0) / pas) + 1):
+                    x, y = pl.x0 + pas / 2 + i * pas, pl.y0 + pas / 2 + j * pas
+                    if pl.proprietaire(x, y) != nom or pl.profondeur(nom, x, y) < 5.0:
+                        continue
+                    if nom == "baleine" and self.champ_rocaille(x, y) > -3.0:
+                        continue
+                    p = Vector((x, y, z))
+                    if any(cy.arbre.find(p)[2] < R_OUT + 2.5 for cy in self.cylindres):
+                        continue
+                    ici.append(p)
+            # la piste d'abord : une lampe au-dessus d'elle partout où la grille n'en a pas mis à moins de 12 m (le départ, entre
+            # la rocaille et la vitre, restait dans le noir)
+            s = 0.0
+            while s < c.longueur:
+                q = c.centre(s)
+                if pl.proprietaire(q.x, q.y) == nom and not self.dans_tunnel(Vector((q.x, q.y, q.z + 3.0)), 1.0):
+                    p = Vector((q.x, q.y, z))
+                    if all((Vector((l.x, l.y, 0)) - Vector((q.x, q.y, 0))).length > 12.0 for l in ici) \
+                            and (nom != "baleine" or self.champ_rocaille(q.x, q.y) < -3.0) \
+                            and not any(cy.arbre.find(p)[2] < R_OUT + 2.5 for cy in self.cylindres):
+                        ici.append(p)
+                s += 4.0
+            # force : moyenne de la lumière reçue par le sable sous les lampes (là où il y en a)
+            mesures = [recue(ici, Vector((q.x + dx, q.y + dy, fond)), portee) for q in ici for dx, dy in ((0, 0), (pas / 2, pas / 2))]
+            force = LUMIERE_SABLE / max(1e-3, sum(mesures) / max(1, len(mesures)))
+            force = min(force, 8.0)
+            for p in ici:
+                lampes.append({"position": [round(p.x, 2), round(p.y, 2), round(p.z, 2)], "couleur": couleurs[nom],
+                               "intensite": gamma(force), "portee": round(portee, 1)})
+            info(f"eclairage : {len(ici)} lampes dans le bassin {nom}, force {force:.2f}, portee {portee:.0f} m")
+        for tu in self.tunnels:
+            s = tu.debut + 5.0
+            while s < tu.fin - 3.0:
+                p = axe(c, s) + E.cadre(c, s)[2] * 3.0
+                lampes.append({"position": [round(p.x, 2), round(p.y, 2), round(p.z, 2)], "couleur": "FFF6EA", "intensite": gamma(2.0),
+                               "portee": 16.0})
+                s += 12.0
+        # sondes de reflets : chaque bassin, des tronçons de tunnel, le hall
+        sondes = []
+        for nom in ORDRE:
+            xs, ys = [], []
+            for i in range(pl.nx + 1):
+                for j in range(pl.ny + 1):
+                    if pl.champs[nom][i][j] <= 0:
+                        xs.append(pl.x0 + i * pl.pas)
+                        ys.append(pl.y0 + j * pl.pas)
+            fond, eau = BASSINS[nom]["fond"], BASSINS[nom]["eau"]
+            bmin, bmax = [min(xs), min(ys), fond - 2.0], [max(xs), max(ys), BASSINS[nom]["haut"] + 4.0]
+            centre = [(bmin[0] + bmax[0]) / 2, (bmin[1] + bmax[1]) / 2, (fond + eau) / 2]
+            sondes.append({"centre": centre, "min": bmin, "max": bmax, "boite": True, "importance": 1})
+        for tu in self.tunnels:
+            k = max(1, int(round((tu.fin - tu.debut) / 40.0)))   # une sonde (cubemap HDR) tous les 40 m : la mémoire de la borne
+            for i in range(k):
+                a, b = tu.debut + (tu.fin - tu.debut) * i / k, tu.debut + (tu.fin - tu.debut) * (i + 1) / k
+                pts = [axe(c, a + (b - a) * q / 6) for q in range(7)]
+                r = R_VERRE + 0.5
+                bmin = [min(p.x for p in pts) - r, min(p.y for p in pts) - r, min(p.z for p in pts) - r]
+                bmax = [max(p.x for p in pts) + r, max(p.y for p in pts) + r, max(p.z for p in pts) + r]
+                m = axe(c, (a + b) / 2)
+                sondes.append({"centre": [m.x, m.y, m.z], "min": bmin, "max": bmax, "boite": True, "importance": 2})
+        sondes.append({"centre": [(pl.x0 + pl.x1) / 2, (pl.y0 + pl.y1) / 2, 6.0], "min": [pl.x0, pl.y0, SOL_HALL],
+                       "max": [pl.x1, pl.y1, TOIT], "boite": True, "importance": 0})
+        arrondir = lambda v: [round(x, 2) for x in v]
+        for o in sondes:
+            for cle in ("centre", "min", "max"):
+                o[cle] = arrondir(o[cle])
+        soleil = (Euler((math.radians(14), math.radians(6), math.radians(160))).to_matrix() @ Vector((0, 0, -1))).normalized()
+        return {
+            "soleil": {"direction": [round(soleil.x, 4), round(soleil.y, 4), round(soleil.z, 4)], "couleur": "FFE7C2", "intensite": gamma(2.6)},
+            "ciel": "B8D4EE",
+            "lampes": lampes,
+            "sondes": sondes,
+            # lumière absorbée par mètre d'eau (r, g, b) : les grands bassins en bas, le lagon (moins profond, turquoise) au-dessus
+            "absorption": {"bas": [0.06, 0.022, 0.012], "haut": [0.075, 0.016, 0.02], "separation": 18.0},
+        }
+
     def construire(self):
         self.transparents = []
         collision = D.Lot("Collision", [D.mat("FF00FF", 0.5, 0.0)])
@@ -1612,15 +2206,20 @@ class Niveau:
         for tu in self.tunnels:
             self.tunnel(tu, collision)
         info("tunnels")
+        self.rocaille(collision)
+        info("rocaille")
         self.eaux()
         self.batiment(collision)
         info("batiment")
         self.decor_bassins()
-        self.ilot()
-        self.animaux()
-        self.hall()
+        with MatiereParDefaut("plastique"):
+            self.ilot()
+        self.hall()   # avant les animaux : la baleine se place le long de la grande vitre
+        with MatiereParDefaut("plastique"):
+            self.animaux()
         info("hall")
         NL.NOM = NOM
+        avant, D.MATIERE_DEFAUT = D.MATIERE_DEFAUT, "plastique"
         NL.depart(self.c)
         so = self.so
         self.liste_anneaux = [(so(40), 3.0, 0.0), (so(65), DECAL, 0.0), (so(7), 3.0, 0.0)]
@@ -1633,11 +2232,16 @@ class Niveau:
                               (so(14), 0.0, None), (so(20), 0.0, 1.3), (so(22), 3.0, 1.3)]
         self.lignes_perles = [(s, u, hh if hh is not None else eau_t + 0.3 - self.c.centre(s).z) for s, u, hh in self.lignes_perles]
         NL.perles(self.c, self.lignes_perles)
+        D.MATIERE_DEFAUT = avant
         o = collision.fin(lisse=False)
         o["perso"] = "collision"
         o.hide_render = True
         self.collision = o
         info("jeu", len(o.data.polygons), "faces de collision")
+        if EXPORT:   # enseignes : des lettres moins découpées (48 000 triangles de texte sinon), on ne les voit qu'à travers les vitres
+            for o in bpy.context.scene.objects:
+                if o.type == "FONT":
+                    o.data.resolution_u = 3
 
 
 # ---------------------------------------------------------------------------
@@ -1651,6 +2255,7 @@ TRANSPARENTS = {"Eau baleine": ("1F74AE", 0.7), "Eau requins": ("1B6299", 0.7), 
 def exporter(niv, dossier):
     import export_unity as X
     c = niv.c
+    X.PROFONDEUR = niv.profondeur
     scene = bpy.context.scene
     speciaux = []
     for obj in niv.transparents:
@@ -1667,6 +2272,7 @@ def exporter(niv, dossier):
     prets = X.preparer(autres)
     a_part = [o for o in prets if o.get("perso") == "nageur"]
     objets = X.decouper([o for o in prets if o not in a_part] + speciaux + [collision], taille=80.0) + a_part
+    X.uv_lightmap([o for o in objets if o.get("perso") != "nageur"])   # les animaux bougent : éclairés par les sondes
     print(f"DECOUPE -> {len(objets)} objets", flush=True)
     X.exporter_fbx(objets, os.path.join(dossier, "Modeles", "Niveaux", FICHIER + ".fbx"))
 
@@ -1693,10 +2299,11 @@ def exporter(niv, dossier):
         "surfaces": [round(niv.surface(i * c.pas), 2) for i in range(c.n)],
         "milieux": [niv.milieu(i * c.pas) for i in range(c.n)],
         "ambiances": [
-            {"nom": "baleine", "eau": "2D8FCC", "densite": 0.02, "air": "E9E2F6", "densite_air": 0.002},
-            {"nom": "tunnel des requins", "eau": "3AA6D8", "densite": 0.017, "air": "BFD7E6", "densite_air": 0.004},
-            {"nom": "lagon", "eau": "38C2D2", "densite": 0.016, "air": "F3EEFF", "densite_air": 0.0015},
-            {"nom": "tunnel du recif", "eau": "3FB0CF", "densite": 0.017, "air": "BFD7E6", "densite_air": 0.004},
+            # (brume plus profonde depuis l'éclairage cuit : les eaux claires d'avant faisaient un voile laiteux)
+            {"nom": "baleine", "eau": "1D6CA6", "densite": 0.019, "air": "E9E2F6", "densite_air": 0.002},
+            {"nom": "tunnel des requins", "eau": "2580B6", "densite": 0.015, "air": "BFD7E6", "densite_air": 0.004},
+            {"nom": "lagon", "eau": "27A2B6", "densite": 0.015, "air": "F3EEFF", "densite_air": 0.0015},
+            {"nom": "tunnel du recif", "eau": "278BAE", "densite": 0.015, "air": "BFD7E6", "densite_air": 0.004},
         ],
         # courants (m/s le long de la piste) : les tapis roulants des tunnels ; la baleine qui souffle pousse dans sa boucle
         "courants": [
@@ -1705,6 +2312,7 @@ def exporter(niv, dossier):
             {"debut": round(so(33), 1), "fin": round(so(46), 1), "force": 9.0, "chasse": True},
         ],
         "chasse": {"periode": 24.0, "duree": 4.5, "annonce": "LA BALEINE SOUFFLE !"},
+        "eclairage": niv.eclairage_jeu(),
     }
     chemin = os.path.join(dossier, "Donnees", FICHIER + ".json")
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
@@ -1936,7 +2544,7 @@ def main():
 
     if "requins" in vues:
         s0 = so(64)
-        peloton(s0, hauteur=2.6)
+        peloton(s0)
         cam_d.type, cam_d.lens = "PERSP", 20
         NL.viser(cam, axe(c, s0 - 10) - Vector((0, 0, 0.5)), axe(c, s0 + 18) - Vector((0, 0, 1.5)))
         rendre("vue_requins.png")
@@ -1952,21 +2560,21 @@ def main():
 
     if "sortie" in vues:
         s0 = niv.s_A1 - 30
-        peloton(s0 + 8, hauteur=2.6)
+        peloton(s0 + 8)
         cam_d.type, cam_d.lens = "PERSP", 20
         NL.viser(cam, axe(c, s0) + Vector((0, 0, 1.5)), axe(c, s0 + 30) + Vector((0, 0, 0.5)))
         rendre("vue_sortie.png")
 
     if "entree" in vues:   # l'entrée du tunnel des requins, depuis le bassin de la baleine
         s0 = niv.tunnels[0].debut - 16
-        peloton(s0 + 9, hauteur=2.0)
+        peloton(s0 + 9)
         cam_d.type, cam_d.lens = "PERSP", 22
         NL.viser(cam, c.position(s0, 0, 4.5), axe(c, s0 + 22) + Vector((0, 0, -1.0)))
         rendre("vue_entree.png")
 
     if "recif" in vues:
         s0 = so(20)
-        peloton(s0, hauteur=2.6)
+        peloton(s0)
         cam_d.type, cam_d.lens = "PERSP", 20
         NL.viser(cam, axe(c, s0 - 10) - Vector((0, 0, 0.3)), axe(c, s0 + 18) - Vector((0, 0, 2.0)))
         rendre("vue_recif.png")

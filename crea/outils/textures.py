@@ -2,8 +2,8 @@
 # Lancer avec le Python de Blender (il a numpy) :
 #   blender -b --factory-startup -P outils/textures.py -- <dossier Assets/Plouf>
 # Produit :
-#   Textures/Matieres_Couleur.png  4 x 4 cases de 512 px : RGB = multiplicateur de la couleur des sommets / 2, A = salissure
-#   Textures/Matieres_Relief.png   4 x 4 cases : R = lissé, G = normale y, B = occlusion, A = normale x
+#   Textures/Matieres_Couleur.png  4 cases de 512 px par ligne (autant de lignes qu'il faut) : RGB = multiplicateur de la couleur des sommets / 2, A = salissure
+#   Textures/Matieres_Relief.png   pareil : R = lissé, G = normale y, B = occlusion, A = normale x
 #   Textures/Vagues.png            normales des petites vagues (RG), sans raccord
 #   Textures/Caustiques.png        deux réseaux de caustiques (R, G) : le jeu prend le minimum des deux, qui glissent
 #   Textures/Ecume.png             écume de l'eau qui court (gerbes, bouillons) : R = traînées dans le sens du courant (x),
@@ -18,7 +18,7 @@ import sys
 import numpy as np
 
 N = 512
-COLONNES = 4
+COLONNES = 4   # cases par ligne ; il y a autant de lignes qu'il faut (Unity : ConstructeurEclairage.ReglerTextures)
 
 # nom, mode (0 : projection sur les 3 axes, 1 : coordonnées de texture), échelle u, v (m par répétition),
 # teinte (0 : couleur de la texture seule, 1 : multiplie la couleur des sommets), salissure (couleur des joints, rouille...),
@@ -40,6 +40,12 @@ MATIERES = [
     ("tissu", 0, 2.5, 2.5, 1.0, "C06A90", 1.0, 1.0, 0.0, 0.05),
     ("papier", 0, 2.0, 2.0, 1.0, "D8D2C4", 1.0, 1.0, 0.0, 0.1),
     ("lampe", 0, 2.0, 2.0, 1.0, "808080", 1.0, 0.4, 0.0, 0.6),
+    # L'aquarium englouti (2026-12-11)
+    ("sable", 0, 7.0, 7.0, 1.0, "A8966E", 1.0, 1.0, 0.0, 0.25),
+    ("roche", 0, 6.0, 6.0, 1.0, "2E2C33", 1.0, 1.0, 0.0, 0.35),
+    ("beton", 0, 6.0, 6.0, 1.0, "3C4048", 1.0, 0.8, 0.0, 0.3),
+    ("corail", 0, 1.6, 1.6, 1.0, "6E3A4E", 1.0, 1.0, 0.0, 0.4),
+    ("tapis", 1, 2.0, 2.0, 1.0, "1C2028", 1.0, 0.9, 0.55, 0.8),
 ]
 INDEX = {m[0]: i for i, m in enumerate(MATIERES)}
 
@@ -365,9 +371,104 @@ def lampe():
     return c
 
 
+def sable():
+    """Sable de bassin : longues rides ondulées, grain fin, taches plus sombres (mouillé, débris)."""
+    c = Case()
+    y, x = np.meshgrid(np.arange(N) / N, np.arange(N) / N, indexing="ij")
+    tordu = bruit(1, 4, 1.5)
+    rides = 0.5 + 0.5 * np.sin(2 * math.pi * (5 * x + 2 * y) + 5.0 * tordu)
+    rides = rides ** 1.6
+    grain = bruit(70, 256, 0.3)
+    taches = bruit(2, 9, 1.3)
+    c.gris(0.92 + 0.1 * taches + 0.09 * grain - 0.07 * rides)
+    c.sale = lisse_pas(0.62, 0.85, bruit(3, 14, 1.2)) * 0.35
+    c.hauteur = rides * 2.2 + grain * 0.9
+    c.lisse = 0.2 + 0.08 * grain
+    c.occ = 0.86 + 0.14 * rides
+    return c
+
+
+def roche():
+    """Rocaille des aquariums : gros blocs bosselés, fissures sombres, petites cavités, dépôts clairs."""
+    c = Case()
+    f1, f2, cel = worley(22)
+    fissure = 1 - lisse_pas(0.0, 0.018, f2 - f1)
+    bloc = lisse_pas(0.0, 0.16, f2 - f1)
+    bosses = bruit(2, 18, 1.4)
+    grain = bruit(30, 220, 0.7)
+    trous1, _t, _c = worley(140)
+    trou = 1 - lisse_pas(0.0, 0.012, trous1)
+    teinte = hasard.random(22)[cel]
+    depot = lisse_pas(0.6, 0.8, bruit(3, 20, 1.1)) * (1 - fissure)
+    c.gris((0.8 + 0.22 * teinte) * (0.82 + 0.3 * bosses) * (0.9 + 0.14 * grain) * (1 - 0.45 * fissure) * (1 - 0.3 * trou)
+           + 0.15 * depot)
+    c.sale = np.maximum(fissure, trou * 0.8)
+    c.hauteur = bloc * 4.0 + bosses * 6.0 + grain * 1.0 - trou * 1.5
+    c.force = 1.2
+    c.lisse = 0.22 + 0.1 * bosses - 0.1 * fissure
+    c.occ = 0.55 + 0.45 * bloc * (1 - 0.5 * trou)
+    return c
+
+
+def beton():
+    """Béton banché peint : joints des banches, trous des tiges, bullage, coulures."""
+    c = Case()
+    y, x = np.meshgrid(np.arange(N), np.arange(N), indexing="ij")
+    joint = np.maximum(1 - lisse_pas(0.0, 2.0, np.abs((x % (N // 2)) - 0.0)),
+                       1 - lisse_pas(0.0, 2.0, np.abs((y % (N // 4)) - 0.0)))
+    tiges = np.zeros((N, N))
+    for i in range(4):
+        for j in range(8):
+            cx, cy = (i + 0.5) * N / 4, (j + 0.5) * N / 8
+            tiges = np.maximum(tiges, 1 - lisse_pas(3.0, 5.0, np.sqrt((x - cx) ** 2 + (y - cy) ** 2)))
+    b1, _b2, _c = worley(400)
+    bulle = 1 - lisse_pas(0.0, 0.006, b1)
+    nuage = bruit(2, 12, 1.3)
+    coulure = lisse_pas(0.7, 0.9, bruit(1, 40, 1.0, aniso=(1.0, 0.08)))
+    c.gris((0.9 + 0.12 * nuage) * (1 - 0.25 * joint) * (1 - 0.3 * bulle) * (1 - 0.15 * coulure))
+    c.sale = np.maximum(np.maximum(joint * 0.6, tiges * 0.8), coulure * 0.35)
+    c.hauteur = nuage * 1.0 - joint * 1.5 - tiges * 1.0 - bulle * 0.6
+    c.lisse = 0.3 + 0.1 * nuage
+    c.occ = 1 - 0.35 * joint - 0.4 * tiges
+    return c
+
+
+def corail():
+    """Surface de corail : petits calices (alvéoles) serrés, bords bombés."""
+    c = Case()
+    f1, f2, _c = worley(320)
+    pore = 1 - lisse_pas(0.0, 0.022, f1)          # le creux de chaque calice
+    arete = 1 - lisse_pas(0.0, 0.01, f2 - f1)     # les cloisons entre les calices
+    b = bruit(2, 10, 1.3)
+    c.gris((0.85 + 0.25 * arete - 0.35 * pore) * (0.9 + 0.15 * b))
+    c.sale = pore * 0.7
+    c.hauteur = arete * 2.0 - pore * 2.5 + b * 1.5
+    c.lisse = 0.35 + 0.15 * arete
+    c.occ = 1 - 0.5 * pore
+    return c
+
+
+def tapis():
+    """Tapis roulant des tunnels (coordonnées : u en travers, v le long) : lattes d'alu rainurées, joints entre les lattes."""
+    c = Case()
+    y, x = np.meshgrid(np.arange(N), np.arange(N), indexing="ij")
+    rainure = 0.5 + 0.5 * np.cos(2 * math.pi * x * 24 / N)          # 24 rainures par case, dans le sens de la marche
+    rainure = rainure ** 3
+    pas_latte = N // 6
+    latte = 1 - lisse_pas(0.0, 3.0, np.minimum(y % pas_latte, pas_latte - y % pas_latte))
+    usure = bruit(2, 10, 1.2, aniso=(1.0, 0.3))
+    c.gris((0.85 + 0.2 * rainure) * (1 - 0.6 * latte) * (0.92 + 0.12 * usure))
+    c.sale = latte * 0.9
+    c.hauteur = rainure * 1.5 - latte * 2.5
+    c.lisse = 0.55 + 0.2 * rainure - 0.3 * latte
+    c.occ = 1 - 0.5 * latte
+    return c
+
+
 FABRIQUES = {"defaut": defaut, "carrelage": carrelage, "porcelaine": porcelaine, "cuivre": cuivre, "pvc": pvc, "fonte": fonte,
              "brique": brique, "pierre": pierre, "vase": vase, "metal": metal, "plastique": plastique, "mousse": mousse,
-             "bois": bois, "tissu": tissu, "papier": papier, "lampe": lampe}
+             "bois": bois, "tissu": tissu, "papier": papier, "lampe": lampe,
+             "sable": sable, "roche": roche, "beton": beton, "corail": corail, "tapis": tapis}
 
 
 def vagues():
@@ -464,10 +565,15 @@ def main():
     if "ecume" in args[1:]:
         ecrire_png(ecume(), os.path.join(racine, "Textures", "Ecume.png"))
         return
-    taille = N * COLONNES
-    couleur = np.zeros((taille, taille, 4))
-    relief = np.zeros((taille, taille, 4))
+    lignes = -(-len(MATIERES) // COLONNES)
+    couleur = np.zeros((N * lignes, N * COLONNES, 4))
+    relief = np.zeros((N * lignes, N * COLONNES, 4))
+    etat = None
     for i, m in enumerate(MATIERES):
+        if m[0] == "sable":
+            # les matières ajoutées après les 16 premières (l'aquarium) tirent leur hasard à part : les vagues, les caustiques
+            # et l'écume qui suivent restent identiques à celles d'avant
+            etat = hasard.bit_generator.state
         c = FABRIQUES[m[0]]()
         nx, ny = normales(c.hauteur, c.force)
         x0, y0 = (i % COLONNES) * N, (i // COLONNES) * N
@@ -481,6 +587,8 @@ def main():
     # l'ordre des tranches d'Unity (flipbook) : de gauche à droite, de haut en bas -> l'image est écrite telle quelle
     ecrire_png(couleur, os.path.join(racine, "Textures", "Matieres_Couleur.png"))
     ecrire_png(relief, os.path.join(racine, "Textures", "Matieres_Relief.png"))
+    if etat is not None:
+        hasard.bit_generator.state = etat
     nx, ny = vagues()
     v = np.zeros((N, N, 4))
     v[:, :, 0] = nx * 0.5 + 0.5
