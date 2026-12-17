@@ -25,8 +25,8 @@ namespace Plouf
     public class CameraPoursuite : MonoBehaviour
     {
         public Transform cible;
-        public float distance = 7f;
-        public float hauteur = 2.6f;
+        public float distance = 8f;
+        public float hauteur = 4.2f;
         public float regardDevant = 6f;
         public float souplesse = 6f;
         public float champ = 62f;
