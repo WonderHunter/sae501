@@ -1,0 +1,13 @@
+{
+  "name": "Bloub Bloub Racing",
+  "description": "Course sous-marine complètement déjantée ! Choisis ton perso (poisson-globe, poisson-clown, pieuvre, blobfish, crabe ou huître), accroche-toi à ton scooter des mers et fonce sur le circuit du Volcan Plouf : faille, geyser, grand saut hors de l'eau et lagon. Ramasse les perles, prends les anneaux turbo et utilise la capacité de ton perso pour doubler les autres. 3 tours, 6 coureurs, seul ou à deux.",
+  "creator": "Mathis LEMARIÉ, Titouan GANGLOFF, Loris BALOCCHI",
+  "year": 2026,
+  "type": "Course",
+  "players": "1 à 2",
+  "catchphrase": "Fonce, bloub, gagne !",
+  "config": {
+    "scoreType": "score",
+    "scoreSort": "desc"
+  }
+}
