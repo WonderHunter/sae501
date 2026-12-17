@@ -12,6 +12,8 @@ namespace Plouf
     public class PostRendu : MonoBehaviour
     {
         public Shader shader;
+        /// <summary>Mode borne (réglé par Qualite) : ni halo ni antialiasing, il reste l'exposition et les tons.</summary>
+        public static bool Leger;
         [Range(0f, 4f)] public float exposition = 1f;
         [Tooltip("Force du halo")] [Range(0f, 2f)] public float halo = 0.35f;
         [Tooltip("Luminosité (après exposition) à partir de laquelle ça brille")] public float seuil = 1.8f;
@@ -116,13 +118,20 @@ namespace Plouf
             m.SetFloat(idSaturation, saturation);
             m.SetFloat(idContraste, contraste);
             m.SetFloat(idVignette, vignette);
-            m.SetFloat(idAntialiasing, antialiasing ? 1f : 0f);
+            m.SetFloat(idAntialiasing, antialiasing && !Leger ? 1f : 0f);
             m.SetColor(idTeinte, teinte);
             m.SetFloat(idAutoExpo, autoExposition ? 1f : 0f);
             m.SetFloat(idCle, cle);
             m.SetFloat(idExpoMin, expoMin);
             m.SetFloat(idExpoMax, expoMax);
             if (autoExposition) Moyenne(source, m);
+            if (Leger || halo <= 0f)
+            {
+                m.SetTexture(idHalo, Texture2D.blackTexture);
+                m.SetFloat(idForceHalo, 0f);
+                Graphics.Blit(source, destination, m, 3);
+                return;
+            }
 
             // halo : réductions successives (le 1er palier garde ce qui dépasse le seuil), puis remontée en additionnant
             var format = source.format;

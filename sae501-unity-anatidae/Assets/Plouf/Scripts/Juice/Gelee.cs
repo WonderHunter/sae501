@@ -188,6 +188,27 @@ namespace Plouf
         }
 
         // -----------------------------------------------------------------
+        // Mode borne : on ne secoue que les persos qu'on voit
+        // -----------------------------------------------------------------
+        Renderer rendu;
+
+        /// <summary>Faux si le perso n'est sur aucun écran, ou à plus de 45 m de toutes les caméras de la course
+        /// (son Animator est alors coupé aussi, voir Qualite). Une frappe en cours continue toujours : elle touche la cible.</summary>
+        bool AVoir()
+        {
+            foreach (var c in chaines) if (c.frappe != null) return true;
+            if (rendu == null) rendu = animateur.GetComponentInChildren<SkinnedMeshRenderer>();
+            if (rendu != null && !rendu.isVisible) return false;
+            var course = Course.Instance;
+            if (course == null || course.Etat != EtatCourse.Course) return true;
+            var p = transform.position;
+            foreach (var cp in course.cameras)
+                if (cp != null && cp.Camera != null && cp.Camera.isActiveAndEnabled
+                    && (cp.Camera.transform.position - p).sqrMagnitude < 45f * 45f) return true;
+            return false;
+        }
+
+        // -----------------------------------------------------------------
         // Construction : on retrouve les os par leur nom
         // -----------------------------------------------------------------
         void Construire()
@@ -274,6 +295,7 @@ namespace Plouf
         {
             Construire();
             if (centre == null) return;
+            if (Qualite.Borne && !AVoir()) return;
             float dt = Mathf.Min(Time.deltaTime, 1f / 30f);
             if (dt <= 0f) return;
 

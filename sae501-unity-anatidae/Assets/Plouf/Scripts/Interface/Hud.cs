@@ -46,6 +46,10 @@ namespace Plouf
         int moi = -1;
         string ordreTetes = "";
         float messageJusqua;
+        // ce qui est affiché, pour ne réécrire le HUD que quand ça change (chaque changement le fait recalculer)
+        int tourAffiche = -1, perlesAffichees = -1, centiemesAffiches = int.MinValue;
+        bool rangPose;
+        float echelleMessage = -1f;
 
         void Awake()
         {
@@ -92,6 +96,9 @@ namespace Plouf
             // les jauges, en haut à gauche (là où Mario a sa boîte à objets)
             capacite = Coureur != null ? Coureur.GetComponent<Capacite>() : null;
             ultisAffiches = -1;
+            tourAffiche = perlesAffichees = -1;
+            centiemesAffiches = int.MinValue;
+            echelleMessage = -1f;
             capa = ulti = null;
             if (capacite != null)
             {
@@ -117,6 +124,7 @@ namespace Plouf
             // la place, en bas à droite, et J1 / J2 au-dessus
             rang = Piece(zone, "rang_6", new Vector2(1, 0), V(-30, 22), 200 * echelle, new Vector2(1f, 0f));
             rangAffiche = -1;
+            rangPose = false;
             var badge = Texte3D.Creer(zone, new Vector2(1, 0), V(-48, 240), 34 * echelle, joueur == 0 ? Ui.Jaune : Ui.Cyan, Texte3D.Alignement.Droite);
             badge.Texte = joueur == 0 ? "J1" : "J2";
 
@@ -320,15 +328,39 @@ namespace Plouf
                     rang.rectTransform.sizeDelta = sprite.rect.size * (200f * echelle / sprite.rect.height);
                 }
                 rangDepuis = Time.time;
+                rangPose = false;
             }
             float u = Time.time - rangDepuis;
-            float s = 1f + 0.4f * Mathf.Exp(-u * 7f) * Mathf.Cos(u * 20f);
-            float g = 0.12f * Mathf.Exp(-u * 6f) * Mathf.Sin(u * 30f);
-            rang.rectTransform.localScale = new Vector3(s * (1f + g), s * (1f - g), 1f);
+            if (u < 1.5f)
+            {
+                float s = 1f + 0.4f * Mathf.Exp(-u * 7f) * Mathf.Cos(u * 20f);
+                float g = 0.12f * Mathf.Exp(-u * 6f) * Mathf.Sin(u * 30f);
+                rang.rectTransform.localScale = new Vector3(s * (1f + g), s * (1f - g), 1f);
+            }
+            else if (!rangPose)
+            {
+                rangPose = true;
+                rang.rectTransform.localScale = Vector3.one;
+            }
 
-            tour.Texte = $"{Mathf.Clamp(Coureur.Tour, 1, course.nbTours)}/{course.nbTours}";
-            chrono.Texte = Ui.Chrono(Coureur.Fini ? Coureur.TempsArrivee : course.Chrono);
-            perles.Texte = "x" + Coureur.Perles;
+            int t = Mathf.Clamp(Coureur.Tour, 1, course.nbTours) * 100 + course.nbTours;
+            if (t != tourAffiche)
+            {
+                tourAffiche = t;
+                tour.Texte = $"{t / 100}/{course.nbTours}";
+            }
+            float temps = Coureur.Fini ? Coureur.TempsArrivee : course.Chrono;
+            int centiemes = temps < 0f ? -1 : Mathf.FloorToInt(temps * 100f);
+            if (centiemes != centiemesAffiches)
+            {
+                centiemesAffiches = centiemes;
+                chrono.Texte = Ui.Chrono(temps);
+            }
+            if (Coureur.Perles != perlesAffichees)
+            {
+                perlesAffichees = Coureur.Perles;
+                perles.Texte = "x" + perlesAffichees;
+            }
 
             if (capacite != null)
             {
@@ -369,7 +401,12 @@ namespace Plouf
             }
             float reste = messageJusqua - Time.time;
             message.Alpha = Mathf.Clamp01(reste * 3f);
-            message.transform.localScale = Vector3.one * (1f + Mathf.Clamp01(reste - 1f) * 0.3f);
+            float em = 1f + Mathf.Clamp01(reste - 1f) * 0.3f;
+            if (em != echelleMessage)
+            {
+                echelleMessage = em;
+                message.transform.localScale = Vector3.one * em;
+            }
 
             alerte.Texte = Coureur.Fini ? "" : Coureur.EnRepechage ? "REPÊCHÉ !" : Coureur.MauvaisSens ? "MAUVAIS SENS !"
                          : Coureur.HorsPiste ? "HORS PISTE" : "";

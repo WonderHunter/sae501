@@ -36,13 +36,13 @@ namespace Plouf
             main.startColor = Bulle;
             main.gravityModifier = -0.12f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 300;
+            main.maxParticles = Qualite.Nombre(300);
             var forme = ps.shape;
             forme.shapeType = ParticleSystemShapeType.Cone;
             forme.angle = 14f;
             forme.radius = 0.12f;
             var em = ps.emission;
-            em.rateOverTime = taux;
+            em.rateOverTime = taux * Qualite.Particules;
             ps.Play();
             return ps;
         }
@@ -58,7 +58,7 @@ namespace Plouf
             main.startColor = Color.white;
             main.gravityModifier = 1.2f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 200;
+            main.maxParticles = Qualite.Nombre(200);
             var forme = ps.shape;
             forme.shapeType = ParticleSystemShapeType.Cone;
             forme.angle = 25f;
@@ -88,7 +88,7 @@ namespace Plouf
             forme.radius = 1.2f;
             var em = ps.emission;
             em.rateOverTime = 0f;
-            em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)(25 + force * 3)) });
+            em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Qualite.Nombre(25 + force * 3, 10)) });
             ps.Play();
         }
 
@@ -112,7 +112,7 @@ namespace Plouf
             forme.radius = 0.4f;
             var em = ps.emission;
             em.rateOverTime = 0f;
-            em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)nombre) });
+            em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Qualite.Nombre(nombre, 8)) });
             var taillePs = ps.sizeOverLifetime;
             taillePs.enabled = true;
             taillePs.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0f));
@@ -136,13 +136,13 @@ namespace Plouf
             main.startSize = new ParticleSystem.MinMaxCurve(0.35f, 1f);
             main.startColor = new Color(0.8f, 0.97f, 1f, 0.85f);
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 600;
+            main.maxParticles = Qualite.Borne ? 360 : 600;
             var forme = ps.shape;
             forme.shapeType = ParticleSystemShapeType.Cone;
             forme.angle = 5f;
             forme.radius = 0.15f;
             var em = ps.emission;
-            em.rateOverTime = 260f;
+            em.rateOverTime = Qualite.Borne ? 160f : 260f;
             var taille = ps.sizeOverLifetime;
             taille.enabled = true;
             taille.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 2.2f));
@@ -175,7 +175,7 @@ namespace Plouf
             forme.shapeType = ParticleSystemShapeType.Sphere;
             forme.radius = 1.2f;
             var em = ps.emission;
-            em.rateOverTime = 30f;
+            em.rateOverTime = 30f * Qualite.Particules;
             ps.Play();
         }
 
@@ -188,12 +188,12 @@ namespace Plouf
             main.startSpeed = new ParticleSystem.MinMaxCurve(hauteur / 2.6f, hauteur / 2.0f);
             main.startSize = new ParticleSystem.MinMaxCurve(0.25f, 0.8f);
             main.startColor = Bulle;
-            main.maxParticles = 500;
+            main.maxParticles = Qualite.Borne ? 250 : 500;
             var forme = ps.shape;
             forme.shapeType = ParticleSystemShapeType.Circle;
             forme.radius = 2f;
             var em = ps.emission;
-            em.rateOverTime = 90f;
+            em.rateOverTime = Qualite.Borne ? 45f : 90f;
             ps.Play();
             return ps;
         }

@@ -332,5 +332,134 @@ Shader "Plouf/Decor"
             ENDCG
         }
     }
+    // Version légère pour la borne (Shader.maximumLOD = 150, réglé par Qualite) : une seule lecture de la matière (l'axe
+    // qui regarde le plus la face pour la projection), pas de relief, lightmap sans direction, une seule couche de
+    // caustiques, pas de reflets de la sonde ni d'éclats. 3 lectures de texture par pixel au lieu de 7 à 11.
+    SubShader
+    {
+        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" }
+        LOD 150
+
+        Pass
+        {
+            Tags { "LightMode" = "ForwardBase" }
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.5
+            #pragma require 2darray
+            #pragma multi_compile _ LIGHTMAP_ON
+            #pragma multi_compile_fog
+            #pragma shader_feature_local _ FONDU_PROCHE
+            #include "PloufCommun.cginc"
+            #include "UnityLightingCommon.cginc"
+            #include "Matieres.cginc"
+
+            Texture2DArray _Couleurs;
+            SamplerState sampler_Couleurs;
+            sampler2D _Caustiques;
+            half _Emission, _ForceCaustiques, _Proche;
+            float4 _TrouA0, _TrouB0, _TrouA1, _TrouB1;
+            float _TrouRayon;
+            float DansTrou(float3 p, float3 a, float3 b)
+            {
+                float3 ab = b - a;
+                float t = dot(p - a, ab) / max(dot(ab, ab), 1e-4);
+                return (t >= 0 && t <= 1 && distance(p, a + ab * t) < _TrouRayon) ? 1 : 0;
+            }
+            half4 _PloufAbsorptionBas, _PloufAbsorptionHaut;
+            float _PloufSeparationEau;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float4 color : COLOR;
+                float2 uv0 : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+                float2 uv2 : TEXCOORD2;
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float4 uv : TEXCOORD0;       // xy : coordonnées de la matière, z : tranche, w : 1 / échelle (projection) ou 0
+                float2 uvLum : TEXCOORD1;    // lightmap
+                half3 normale : TEXCOORD6;
+                float4 monde : TEXCOORD2;    // xyz : position, w : profondeur sous l'eau
+                half4 couleur : TEXCOORD3;   // rgb : couleur (linéaire), a : émission
+                half4 sale : TEXCOORD4;      // rgb : salissure, a : force des caustiques (selon la pente)
+                UNITY_FOG_COORDS(5)
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                float4 monde = mul(unity_ObjectToWorld, v.vertex);
+                o.pos = mul(UNITY_MATRIX_VP, monde);
+                int code = (int)(v.uv2.x + 0.5);
+                bool avecUV = code >= 32;
+                int m = min(avecUV ? code - 32 : code, PLOUF_NB_MATIERES - 1);
+                float4 m0 = PLOUF_M0[m];
+                float3 N = UnityObjectToWorldNormal(v.normal);
+                o.normale = N;
+                o.uv = float4(avecUV ? v.uv0 / m0.yz : float2(0, 0), m, avecUV ? 0.0 : 1.0 / m0.y);
+                o.uvLum = v.uv1 * unity_LightmapST.xy + unity_LightmapST.zw;
+                o.monde = float4(monde.xyz, v.uv2.y);
+                o.couleur = half4(GammaToLinearSpace(v.color.rgb), v.color.a);
+                o.sale = half4(GammaToLinearSpace(PLOUF_M1[m].rgb), saturate(N.y * 0.7 + 0.3));
+                UNITY_TRANSFER_FOG(o, o.pos);
+                return o;
+            }
+
+            half4 frag(v2f i) : SV_Target
+            {
+                // faces sans coordonnées : projection sur le seul axe qui regarde le plus la face (choisi au pixel)
+                float2 uv = i.uv.xy;
+                if (i.uv.w > 0)
+                {
+                    float3 n = abs(i.normale);
+                    float3 p = i.monde.xyz * i.uv.w;
+                    uv = (n.x > n.y && n.x > n.z) ? p.yz : (n.y > n.z) ? p.zx : p.xy;
+                }
+                half4 c = _Couleurs.Sample(sampler_Couleurs, float3(uv, floor(i.uv.z + 0.5)));
+                half3 albedo = lerp(i.couleur.rgb * c.rgb * 2, i.sale.rgb, c.a);
+
+                half3 lum;
+                #ifdef LIGHTMAP_ON
+                    lum = DecodeLightmap(UNITY_SAMPLE_TEX2D(unity_Lightmap, i.uvLum));
+                #else
+                    lum = ShadeSH9(half4(0, 1, 0, 1)) + _LightColor0.rgb * 0.6;
+                #endif
+                lum = PloufAssagir(lum);
+
+                half prof = abs(i.monde.w);
+                if (i.monde.w > 0.02)
+                {
+                    half3 absorption = i.monde.y < _PloufSeparationEau ? _PloufAbsorptionBas.rgb : _PloufAbsorptionHaut.rgb;
+                    lum *= exp2(-absorption * i.monde.w);
+                }
+                if (prof > 0.02)
+                {
+                    float t = _Time.y;
+                    half k = tex2D(_Caustiques, i.monde.xz * 0.085 + float2(t * 0.031, t * 0.019)).r;
+                    half force = saturate(prof * 0.7) * exp2(-prof * 0.05) * i.sale.a * _ForceCaustiques;
+                    lum *= 1 + force * (k * 2.4 - 0.5);
+                }
+
+                half3 col = albedo * lum + albedo * (i.couleur.a * _Emission);
+
+                #ifdef FONDU_PROCHE
+                    float loin = distance(i.monde.xyz, _WorldSpaceCameraPos);
+                    clip(saturate((loin - _Proche) / _Proche) - PloufTrame(i.pos.xy));
+                #endif
+                if (_TrouRayon > 0)
+                    clip(0.5 - DansTrou(i.monde.xyz, _TrouA0.xyz, _TrouB0.xyz) - DansTrou(i.monde.xyz, _TrouA1.xyz, _TrouB1.xyz));
+                UNITY_APPLY_FOG(i.fogCoord, col);
+                return half4(col, 1);
+            }
+            ENDCG
+        }
+    }
     FallBack Off
 }

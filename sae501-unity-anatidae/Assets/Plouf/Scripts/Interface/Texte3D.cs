@@ -63,7 +63,7 @@ namespace Plouf
             set
             {
                 if (groupe == null) groupe = gameObject.AddComponent<CanvasGroup>();
-                groupe.alpha = value;
+                if (groupe.alpha != value) groupe.alpha = value;
             }
         }
 

@@ -277,9 +277,9 @@ namespace Plouf
             {
                 var em = bulles.emission;
                 bool sousLEau = transform.position.y < NiveauEau - 0.5f;
-                em.rateOverTime = sousLEau ? 8f + Mathf.Abs(vitesseAvant) * (EnTurbo ? 4f : 2f) : 0f;
+                em.rateOverTime = sousLEau ? (8f + Mathf.Abs(vitesseAvant) * (EnTurbo ? 4f : 2f)) * Qualite.Particules : 0f;
                 var em2 = ecume.emission;
-                em2.rateOverTime = (!sousLEau && !EnLAir && Mathf.Abs(vitesseAvant) > 3f) ? 30f : 0f;
+                em2.rateOverTime = (!sousLEau && !EnLAir && Mathf.Abs(vitesseAvant) > 3f) ? 30f * Qualite.Particules : 0f;
             }
         }
 

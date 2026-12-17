@@ -88,7 +88,7 @@ namespace Plouf
                 if (!particules.TryGetValue(cam, out var ps) || ps == null) particules[cam] = ps = Neige(cam.transform);
                 bool dessous = cam.isActiveAndEnabled && cam.transform.position.y < Niveau(cam, out _) - 0.5f;
                 var em = ps.emission;
-                em.rateOverTime = dessous ? 70f : 0f;
+                em.rateOverTime = dessous ? 70f * Qualite.Particules : 0f;
             }
         }
 
@@ -132,7 +132,7 @@ namespace Plouf
             main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 1f, 1f, 0.55f), new Color(0.75f, 0.95f, 1f, 0.3f));
             main.gravityModifier = -0.02f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 350;
+            main.maxParticles = Qualite.Nombre(350);
             var forme = ps.shape;
             forme.shapeType = ParticleSystemShapeType.Box;
             forme.scale = new Vector3(34f, 18f, 30f);
