@@ -483,6 +483,7 @@ namespace Plouf
             col = (col + dx + Colonnes) % Colonnes;
             rang = (rang - dy + rangs) % rangs;   // stick vers le haut : rangée du dessus
             J.choix = Mathf.Min(rang * Colonnes + col, n - 1);
+            Sons.Jouer("menu_deplacer");
         }
 
         void Valider(int j)
@@ -493,10 +494,12 @@ namespace Plouf
             if (autre.present && autre.valide && autre.choix == J.choix)
             {
                 cartes[J.choix].secoue = 0.4f;   // déjà pris : la carte tremble
+                Sons.Jouer("menu_retour");
                 return;
             }
             J.valide = true;
             J.pop = 1f;
+            Sons.Jouer("menu_valider");
             if (J.animateur != null) J.animateur.CrossFadeInFixedTime("Ulti", 0.06f, 0, 0f);
             if (J.gelee != null) J.gelee.Etirer(0.8f);
         }
@@ -513,6 +516,7 @@ namespace Plouf
             if (J.valide)
             {
                 J.valide = false;
+                Sons.Jouer("menu_retour");
                 if (J.animateur != null) J.animateur.CrossFadeInFixedTime("Touche", 0.06f, 0, 0f);
                 return;
             }

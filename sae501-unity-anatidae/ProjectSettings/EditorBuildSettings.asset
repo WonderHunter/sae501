@@ -5,7 +5,7 @@ EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Scenes:
-  - enabled: 1
+  - enabled: 0
     path: Assets/Plouf/Scenes/Course_VolcanPlouf.unity
     guid: 3aef301b99ee7ff4392c90df1b2c6161
   - enabled: 1

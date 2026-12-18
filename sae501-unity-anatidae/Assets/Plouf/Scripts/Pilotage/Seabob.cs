@@ -54,6 +54,8 @@ namespace Plouf
         public bool EnLAir { get; private set; }
         public bool AuSol => Time.time - dernierContact < 0.15f;
         public float VitesseAvant => vitesseAvant;
+        /// <summary>Force de l'accélération en cours (0 = vitesse tenue, 1.8 = départ arrêté, 2.5 = turbo).</summary>
+        public float Elan { get; private set; }
         public float Lacet => lacet;
         public float Assiette => assiette;
         public Rigidbody Corps => corps;
@@ -70,6 +72,7 @@ namespace Plouf
         float assiette;
         float roulis;
         float turboRestant;
+        float cabre;     // nez qui se lève quand ça pousse (degrés)
         float dernierContact = -10f;
         float tremplinJusqua;
         ParticleSystem bulles;
@@ -156,6 +159,7 @@ namespace Plouf
                 corps.interpolation = RigidbodyInterpolation.None;   // porté image par image, en phase avec l'hameçon
                 vitesseAvant = 0f;
                 turboRestant = 0f;
+                Elan = 0f;
             }
             else
             {
@@ -200,10 +204,14 @@ namespace Plouf
                 else cible = gaz * vmax;
                 if (EnTurbo) cible = vmax;
             }
-            float taux = cible > vitesseAvant ? acceleration * (EnTurbo ? 2.5f : 1f) : (frein ? freinage : acceleration * 0.6f);
+            // on part fort puis les derniers m/s viennent lentement (0 à fond en 1,9 s) : c'est ce qui fait sentir la poussée
+            float relance = EnTurbo ? 2.5f : Mathf.Lerp(1.8f, 0.1f, vitesseAvant / Mathf.Max(vmax, 1f));
+            float taux = cible > vitesseAvant ? acceleration * relance : (frein ? freinage : acceleration * 0.6f);
             if (Colle) taux = freinage * 3f;
             if (!dansLEau && AuSol) cible *= 0.4f;  // sur le sable de la plage : ça frotte
+            float avantPas = vitesseAvant;
             vitesseAvant = Mathf.MoveTowards(vitesseAvant, cible, taux * dt);
+            Elan = Mathf.Clamp((vitesseAvant - avantPas) / (acceleration * dt), 0f, 2.5f);
 
             // direction
             float sens = vitesseAvant < -0.5f ? -1f : 1f;
@@ -271,15 +279,16 @@ namespace Plouf
                 // puis se remet à l'endroit par le plus court
                 if (Etourdi) vrille = Mathf.Repeat(vrille + 760f * Time.deltaTime, 360f);
                 else vrille = Mathf.LerpAngle(vrille, 0f, 1f - Mathf.Exp(-7f * Time.deltaTime));
-                modele.localRotation = Quaternion.Euler(0f, 0f, roulis + vrille);
+                cabre = Mathf.Lerp(cabre, Elan * 6f, 1f - Mathf.Exp(-9f * Time.deltaTime));
+                modele.localRotation = Quaternion.Euler(-cabre, 0f, roulis + vrille);
             }
             if (bulles != null)
             {
                 var em = bulles.emission;
                 bool sousLEau = transform.position.y < NiveauEau - 0.5f;
-                em.rateOverTime = sousLEau ? (8f + Mathf.Abs(vitesseAvant) * (EnTurbo ? 4f : 2f)) * Qualite.Particules : 0f;
+                em.rateOverTime = sousLEau ? (8f + Mathf.Abs(vitesseAvant) * (EnTurbo ? 4f : 2f) + Elan * 120f) * Qualite.Particules : 0f;
                 var em2 = ecume.emission;
-                em2.rateOverTime = (!sousLEau && !EnLAir && Mathf.Abs(vitesseAvant) > 3f) ? 30f * Qualite.Particules : 0f;
+                em2.rateOverTime = (!sousLEau && !EnLAir && Mathf.Abs(vitesseAvant) > 3f) ? (30f + Elan * 60f) * Qualite.Particules : 0f;
             }
         }
 

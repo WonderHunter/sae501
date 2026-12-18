@@ -64,6 +64,7 @@ namespace Plouf
             occupe = true;
             Jouer("Capacite");
             Crier(false);
+            Sons.Joueur(coureur, "capacite");
             StartCoroutine(Derouler(DeroulerCapacite(), false));
             return true;
         }
@@ -77,6 +78,7 @@ namespace Plouf
             occupe = true;
             Jouer("Ulti");
             Crier(true);
+            Sons.Joueur(coureur, "ulti");
             StartCoroutine(Derouler(DeroulerUlti(visee), true));
             return true;
         }

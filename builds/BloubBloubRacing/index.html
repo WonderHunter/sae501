@@ -45,9 +45,9 @@
     ajuster();
 
     var config = {
-      dataUrl: "Build/BloubBloubRacing.data.unityweb?v=20261217",
-      frameworkUrl: "Build/BloubBloubRacing.framework.js.unityweb?v=20261217",
-      codeUrl: "Build/BloubBloubRacing.wasm.unityweb?v=20261217",
+      dataUrl: "Build/BloubBloubRacing.data.unityweb?v=20261217-2",
+      frameworkUrl: "Build/BloubBloubRacing.framework.js.unityweb?v=20261217-2",
+      codeUrl: "Build/BloubBloubRacing.wasm.unityweb?v=20261217-2",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "ThreeLittleMages",
       productName: "Volcan Plouf",
@@ -56,7 +56,7 @@
     };
 
     var script = document.createElement("script");
-    script.src = "Build/BloubBloubRacing.loader.js?v=20261217";
+    script.src = "Build/BloubBloubRacing.loader.js?v=20261217-2";
     script.onload = function () {
       createUnityInstance(canvas, config, function (avance) {
         document.querySelector("#plein").style.width = (100 * avance) + "%";
