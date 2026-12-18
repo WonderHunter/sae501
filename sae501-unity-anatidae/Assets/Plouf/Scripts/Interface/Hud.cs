@@ -93,6 +93,9 @@ namespace Plouf
         {
             var milieu = new Vector2(0.5f, 0.5f);
 
+            // en premier : derrière tout le reste du HUD
+            if (Coureur != null) TraitsVitesse.Creer(zone, Coureur.Seabob);
+
             // les jauges, en haut à gauche (là où Mario a sa boîte à objets)
             capacite = Coureur != null ? Coureur.GetComponent<Capacite>() : null;
             ultisAffiches = -1;

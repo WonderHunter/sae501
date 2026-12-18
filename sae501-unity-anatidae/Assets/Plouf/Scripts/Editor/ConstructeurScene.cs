@@ -304,7 +304,7 @@ namespace Plouf.Editeur
             {
                 var go = new GameObject($"Camera J{j + 1}");
                 var cam = go.AddComponent<Camera>();
-                cam.fieldOfView = 62f;
+                cam.fieldOfView = 56f;
                 cam.nearClipPlane = 0.3f;
                 cam.farClipPlane = 1600f;
                 if (j == 0)

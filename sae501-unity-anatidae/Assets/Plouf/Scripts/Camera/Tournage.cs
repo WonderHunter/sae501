@@ -45,7 +45,7 @@ namespace Plouf
             camera.targetTexture = rt;
             camera.rect = new Rect(0, 0, 1, 1);
             var image = new Texture2D(Largeur, Hauteur, TextureFormat.RGB24, false);
-            float d0 = suivi.distance, h0 = suivi.hauteur, r0 = suivi.regardDevant, c0 = suivi.champ, ct0 = suivi.champTurbo;
+            float d0 = suivi.distance, h0 = suivi.hauteur, r0 = suivi.regardDevant, c0 = suivi.champ, ca0 = suivi.champArret, ct0 = suivi.champTurbo;
             // la caméra du jeu efface les coureurs proches d'elle, et elle ne reconnaît pas le perso filmé comme le joueur : tout le monde reste visible
             float visible0 = suivi.visibiliteDevant;
             suivi.visibiliteDevant = 1f;
@@ -86,14 +86,14 @@ namespace Plouf
                 File.WriteAllText(Path.Combine(sortie, "flou.txt"), flou.ToString());
                 Time.captureFramerate = 30 * ralenti * flou;
 
-                suivi.distance = d0; suivi.hauteur = h0; suivi.regardDevant = r0; suivi.champ = c0; suivi.champTurbo = ct0;
+                suivi.distance = d0; suivi.hauteur = h0; suivi.regardDevant = r0; suivi.champ = c0; suivi.champArret = ca0; suivi.champTurbo = ct0;
                 bool jeu = mode == "poursuite" || mode == "face" || mode == "bas" || mode == "drone";
                 suivi.enabled = jeu;
                 switch (mode)
                 {
-                    case "face": suivi.distance = -6.5f; suivi.hauteur = 1.3f; suivi.regardDevant = -8f; suivi.champ = suivi.champTurbo = 58f; break;
-                    case "bas": suivi.distance = 4.5f; suivi.hauteur = 0.7f; suivi.regardDevant = 12f; suivi.champ = 68f; suivi.champTurbo = 80f; break;
-                    case "drone": suivi.distance = 13f; suivi.hauteur = 12f; suivi.regardDevant = 6f; suivi.champ = suivi.champTurbo = 55f; break;
+                    case "face": suivi.distance = -6.5f; suivi.hauteur = 1.3f; suivi.regardDevant = -8f; suivi.champ = suivi.champArret = suivi.champTurbo = 58f; break;
+                    case "bas": suivi.distance = 4.5f; suivi.hauteur = 0.7f; suivi.regardDevant = 12f; suivi.champ = suivi.champArret = 68f; suivi.champTurbo = 80f; break;
+                    case "drone": suivi.distance = 13f; suivi.hauteur = 12f; suivi.regardDevant = 6f; suivi.champ = suivi.champArret = suivi.champTurbo = 55f; break;
                 }
                 suivi.Suivre(cible.transform);
                 var capacite = cible.GetComponent<Capacite>();
@@ -134,7 +134,7 @@ namespace Plouf
             QualitySettings.shadowDistance = ombres; QualitySettings.shadowResolution = resolution;
             QualitySettings.lodBias = lod; QualitySettings.anisotropicFiltering = aniso;
             if (post != null) { post.halo = halo; post.saturation = saturation; post.contraste = contraste; }
-            suivi.distance = d0; suivi.hauteur = h0; suivi.regardDevant = r0; suivi.champ = c0; suivi.champTurbo = ct0;
+            suivi.distance = d0; suivi.hauteur = h0; suivi.regardDevant = r0; suivi.champ = c0; suivi.champArret = ca0; suivi.champTurbo = ct0;
             suivi.enabled = true;
             suivi.visibiliteDevant = visible0;
             camera.targetTexture = ancienneCible;

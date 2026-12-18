@@ -7778,8 +7778,9 @@ MonoBehaviour:
   hauteur: 4.2
   regardDevant: 6
   souplesse: 6
-  champ: 62
-  champTurbo: 74
+  champArret: 56
+  champ: 66
+  champTurbo: 80
   obstacles:
     serializedVersion: 2
     m_Bits: 1
@@ -50637,8 +50638,9 @@ MonoBehaviour:
   hauteur: 4.2
   regardDevant: 6
   souplesse: 6
-  champ: 62
-  champTurbo: 74
+  champArret: 56
+  champ: 66
+  champTurbo: 80
   obstacles:
     serializedVersion: 2
     m_Bits: 1
