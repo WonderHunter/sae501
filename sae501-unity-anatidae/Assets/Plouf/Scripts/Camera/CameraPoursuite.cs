@@ -29,8 +29,13 @@ namespace Plouf
         public float hauteur = 4.2f;
         public float regardDevant = 6f;
         public float souplesse = 6f;
-        public float champ = 62f;
-        public float champTurbo = 74f;
+        [Tooltip("Champ de vision à l'arrêt, à pleine vitesse, en turbo (degrés) : il s'ouvre avec la vitesse")]
+        public float champArret = 56f;
+        public float champ = 66f;
+        public float champTurbo = 80f;
+        [Tooltip("Écran partagé : l'image est deux fois moins haute, on resserre le champ et on rapproche la caméra pour que le perso reste lisible")]
+        public float champPartage = 0.75f;
+        public float distancePartage = 0.85f;
         [Tooltip("Ce qui bloque la caméra (les parois)")]
         public LayerMask obstacles = 1;
         [Tooltip("Rayon minimal de la caméra contre les parois (m) ; il grandit pour garder les coins de l'image devant les parois")]
@@ -53,6 +58,7 @@ namespace Plouf
         public bool AMesure { get; private set; }
 
         Seabob seabob;
+        bool Partage => Camera.rect.height < 0.9f;
 
         // les murs visibles, une fois par niveau chargé, pour les deux caméras
         static Scene sceneMurs;
@@ -104,8 +110,13 @@ namespace Plouf
             if (cible == null) return;
             float k = 1f - Mathf.Exp(-souplesse * Time.deltaTime);
             Placer(k, Mathf.Clamp01(k * 1.6f));
-            float vise = seabob != null && seabob.EnTurbo ? champTurbo : champ;
-            Camera.fieldOfView = Mathf.Lerp(Camera.fieldOfView, vise, 1f - Mathf.Exp(-4f * Time.deltaTime));
+            float vise = champ;
+            if (seabob != null)
+                vise = seabob.EnTurbo ? champTurbo : Mathf.Lerp(champArret, champ, seabob.VitesseAvant / seabob.vitesseMax);
+            if (Partage) vise *= champPartage;
+            // s'ouvre vite, se referme doucement
+            float reaction = vise > Camera.fieldOfView ? 6f : 2f;
+            Camera.fieldOfView = Mathf.Lerp(Camera.fieldOfView, vise, 1f - Mathf.Exp(-reaction * Time.deltaTime));
         }
 
         void Placer(float k, float kRotation)
@@ -116,7 +127,8 @@ namespace Plouf
             float r = RayonCamera();
             // (depuis 30 cm au-dessus du coureur : son origine peut être posée sur le sol, que le rayon verrait tout de suite)
             var depuis = Degager(cible.position + Vector3.up * 0.3f, cible.position + Vector3.up * 1.5f, r);
-            var voulu = Degager(depuis, cible.position - rotation * Vector3.forward * distance + Vector3.up * hauteur, r);
+            float pres = Partage ? distancePartage : 1f;
+            var voulu = Degager(depuis, cible.position + (Vector3.up * hauteur - rotation * Vector3.forward * distance) * pres, r);
             var position = Degager(depuis, Vector3.Lerp(transform.position, voulu, k), r);
             // hors de la ligne d'eau : ça la bouge de quelques dizaines de centimètres en hauteur, pas dans une paroi pour autant
             position = HorsDeLaSurface(position);
