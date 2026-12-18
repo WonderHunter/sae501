@@ -133,6 +133,7 @@ namespace Plouf
             hameconLache = hamecon != null ? hamecon.position : arrivee;
             remonteeJusqua = Time.time + DureeRemontee;
             Effets.Gerbe(arrivee, 8f);
+            Sons.Joueur(GetComponent<Coureur>(), "repechage");
             var f = fini;
             fini = null;
             f?.Invoke();

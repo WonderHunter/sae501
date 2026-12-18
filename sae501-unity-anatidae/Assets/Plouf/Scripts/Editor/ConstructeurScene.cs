@@ -22,6 +22,7 @@ namespace Plouf.Editeur
         public struct Circuit
         {
             public string fichier, titre, scene;
+            public bool horsCourse;   // plus proposé sur l'écran titre ni dans le build (on peut encore le construire)
             public bool dehors;   // en plein air malgré ses maillages de collision (toboggans du parc aquatique)
             public string Chemin => $"{Racine}/Scenes/{scene}.unity";
         }
@@ -29,14 +30,14 @@ namespace Plouf.Editeur
         /// <summary>Les circuits, dans l'ordre de l'écran titre (le premier est celui qui s'ouvre au lancement).</summary>
         public static readonly Circuit[] Circuits =
         {
-            new Circuit { fichier = "volcan_plouf", titre = "Volcan Plouf", scene = "Course_VolcanPlouf" },
+            new Circuit { fichier = "volcan_plouf", titre = "Volcan Plouf", scene = "Course_VolcanPlouf", horsCourse = true },
             new Circuit { fichier = "tout_a_l_egout", titre = "Tout à l'égout", scene = "Course_ToutALEgout" },
             new Circuit { fichier = "aquarium_englouti", titre = "L'aquarium englouti", scene = "Course_Aquarium" },
             new Circuit { fichier = "grand_plongeon", titre = "Le grand plongeon", scene = "Course_Parc", dehors = true },
         };
 
         public static string CheminScene => Circuits[0].Chemin;
-        public static string[] Chemins => Circuits.Select(c => c.Chemin).Where(File.Exists).ToArray();
+        public static string[] Chemins => Circuits.Where(c => !c.horsCourse).Select(c => c.Chemin).Where(File.Exists).ToArray();
 
         struct Fiche
         {

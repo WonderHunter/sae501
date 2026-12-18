@@ -66,6 +66,7 @@ namespace Plouf
             if (nouveau)
             {
                 Effets.Paf(tete, colle > 0f ? Ui.Rose : Ui.Jaune);
+                if (coureur.EstJoueur || (auteur != null && auteur.EstJoueur)) Sons.Jouer("choc");
                 if (capacite != null) capacite.JouerTouche();
             }
             return true;

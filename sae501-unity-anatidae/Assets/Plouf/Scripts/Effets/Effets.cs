@@ -127,6 +127,46 @@ namespace Plouf
         public static void Pouf(Vector3 position) => Eclat("Pouf", position, Bulle, 40, 4f, 0.7f, -0.3f);
 
         /// <summary>Jet d'eau du poisson-clown, vers l'avant du coureur (à arrêter avec Arreter).</summary>
+        /// <summary>Anneau turbo : des vagues de traits de lumière partent du bord, en cercle, filent dans le sens de la course
+        /// et se resserrent, comme aspirées (on voit de loin que l'anneau pousse). Accélérer : simulationSpeed (voir AnneauTurbo).</summary>
+        public static ParticleSystem Aspiration(Transform anneau, float rayon)
+        {
+            var ps = Creer("Aspiration", anneau, new Vector3(0f, 0f, -2.5f), Quaternion.identity);
+            var main = ps.main;
+            main.startLifetime = 0.6f;
+            main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.35f, 0.5f);
+            main.startColor = new ParticleSystem.MinMaxGradient(Color.white, new Color(0.6f, 1f, 1f));   // blanc et cyan : se voit sur l'orange des tuyaux comme sur le bleu
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.maxParticles = Qualite.Nombre(80, 24);
+            var forme = ps.shape;
+            forme.shapeType = ParticleSystemShapeType.Cone;   // base dans le plan de l'anneau, droit vers l'avant
+            forme.angle = 0f;
+            forme.radius = rayon * 0.85f;
+            forme.radiusThickness = 0f;                       // seulement sur le bord
+            forme.arcMode = ParticleSystemShapeMultiModeValue.BurstSpread;   // chaque vague : des traits bien répartis en cercle
+            var vitesse = ps.velocityOverLifetime;
+            vitesse.enabled = true;
+            vitesse.space = ParticleSystemSimulationSpace.Local;
+            vitesse.z = 14f;
+            vitesse.radial = -rayon * 1.1f;                   // se resserrent en passant l'anneau
+            var couleur = ps.colorOverLifetime;
+            couleur.enabled = true;
+            var fondu = new Gradient();
+            fondu.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.2f), new GradientAlphaKey(0f, 1f) });
+            couleur.color = fondu;
+            var em = ps.emission;
+            em.rateOverTime = 0f;
+            em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Qualite.Nombre(24, 12), 0, 0.3f) });   // une vague toutes les 0,3 s
+            var rendu = ps.GetComponent<ParticleSystemRenderer>();
+            rendu.renderMode = ParticleSystemRenderMode.Stretch;   // des traits, pas des points
+            rendu.velocityScale = 0.12f;
+            rendu.lengthScale = 2.5f;
+            ps.Play();
+            return ps;
+        }
+
         public static ParticleSystem Jet(Transform coureur)
         {
             var ps = Creer("Jet d'eau", coureur, Vector3.zero, Quaternion.identity);

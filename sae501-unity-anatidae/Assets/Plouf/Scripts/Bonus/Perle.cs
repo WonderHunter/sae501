@@ -40,6 +40,7 @@ namespace Plouf
             var coureur = Bonus.Coureur(autre);
             if (coureur == null) return;
             coureur.Perles++;
+            Sons.Joueur(coureur, "perle");
             var capacite = coureur.GetComponent<Capacite>();
             if (capacite != null) capacite.AjouterPerle();
             Montrer(false);

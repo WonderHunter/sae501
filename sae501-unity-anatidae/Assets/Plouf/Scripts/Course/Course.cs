@@ -49,7 +49,11 @@ namespace Plouf
             foreach (var c in coureurs)
             {
                 var coureur = c;
-                coureur.Seabob.Plouf += force => Effets.Gerbe(coureur.transform.position, force);
+                coureur.Seabob.Plouf += force =>
+                {
+                    Effets.Gerbe(coureur.transform.position, force);
+                    Sons.Joueur(coureur, "plouf", Mathf.Lerp(0.6f, 1f, force / 8f));   // jamais trop bas pour s'entendre
+                };
             }
             if (Anatidae.HighscoreManager.Instance != null)
             {
@@ -179,6 +183,7 @@ namespace Plouf
             Perle.ToutesRemettre();
             Chrono = 0f;
             Decompte = 3f;   // 3, 2, 1, PLOUF ! (3,99 affichait un « 4 » pendant la première seconde)
+            Sons.Jouer("decompte", 1f, 0f);   // le « 3 »
             Musique.Jouer(Musique.MorceauCourse);   // fondu croisé pendant le décompte : la musique de course est là au « PLOUF ! »
             Etat = EtatCourse.Decompte;
             menus.Cacher();
@@ -217,9 +222,12 @@ namespace Plouf
                     break;
 
                 case EtatCourse.Decompte:
+                    int avant = Mathf.CeilToInt(Decompte);
                     Decompte -= Time.deltaTime;
+                    if (Decompte > 0f && Mathf.CeilToInt(Decompte) != avant) Sons.Jouer("decompte", 1f, 0f);   // « 2 », « 1 »
                     if (Decompte <= 0f)
                     {
+                        Sons.Jouer("depart", 1f, 0f);
                         foreach (var c in coureurs)
                         {
                             c.Seabob.Bloque = false;
@@ -293,6 +301,7 @@ namespace Plouf
                 c.Arriver(Chrono);
                 if (c.EstJoueur)
                 {
+                    Sons.Jouer("arrivee", 1f, 0f);
                     MajClassement();
                     huds[c.Joueur].Message(c.Rang == 1 ? "VICTOIRE !" : "ARRIVÉE !", 3f);
                     c.GetComponent<PiloteJoueur>().enabled = false;
