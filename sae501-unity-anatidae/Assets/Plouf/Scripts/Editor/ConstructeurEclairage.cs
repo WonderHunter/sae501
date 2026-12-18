@@ -112,6 +112,15 @@ namespace Plouf.Editeur
             return m;
         }
 
+        /// <summary>Décor dont le dos compte comme une face pour la cuisson (murs à une seule face vus des deux côtés).</summary>
+        static Material MateriauDecorDouble()
+        {
+            var m = MateriauDecor("DecorDouble", false);
+            m.doubleSidedGI = true;
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
         /// <summary>Eau vive (reflets des sondes, vaguelettes) ; couleur et opacité dans les sommets.</summary>
         public static Material MateriauEau(string nom, Color dessous, float force, float echelle)
         {
@@ -128,6 +137,19 @@ namespace Plouf.Editeur
             m.SetColor("_Dessous", dessous);
             m.SetFloat("_Force", force);
             m.SetFloat("_Echelle", echelle);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>
+        /// Eaux de L'aquarium englouti (bassins, lagon, bandes d'eau des tunnels) : eau vive comme dans Tout à l'égout. La
+        /// couleur de chaque bassin est dans les sommets ; vue d'en dessous, une surface claire qui ondule.
+        /// </summary>
+        public static Material MateriauEauAquarium()
+        {
+            var m = MateriauEau("EauAquariumVive", new Color(0.6f, 0.88f, 0.98f, 0.6f), 0.5f, 7f);
+            m.SetFloat("_MaxReflet", 0.6f);
+            m.SetFloat("_TeinteReflet", 0.5f);
             EditorUtility.SetDirty(m);
             return m;
         }
@@ -166,6 +188,11 @@ namespace Plouf.Editeur
                           || nom == "Poissons" || nom == "Meduses" || EstEnseigne(nom);
             bool proche = nom.StartsWith("Cerceau") || nom == "Panneau" || nom.StartsWith("Bouees") || nom.StartsWith("Anneaux");
             rendu.sharedMaterial = proche ? decorFondu : decor;
+            // aquarium : les linteaux (murs noirs au-dessus des vitres, jusqu'au toit) n'ont qu'une face, tournée vers le hall.
+            // Depuis l'intérieur des bassins, la cuisson voyait leur dos (jusqu'à 22 % des rayons) et jetait les texels : la
+            // piste du bassin de la baleine sortait presque toute en « remplissage » (grande bande sombre, 2026-12-18).
+            // Avec la lumière globale double face, leur dos compte comme une vraie face.
+            if (nom == "Linteaux") rendu.sharedMaterial = MateriauDecorDouble();
             if (nom == "Ligne de depart") Damier(rendu.GetComponent<MeshFilter>());
             rendu.receiveShadows = false;
             rendu.reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
@@ -263,7 +290,10 @@ namespace Plouf.Editeur
                     if (direct) tri.AddRange(new[] { b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3 });
                     else tri.AddRange(new[] { b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2 });
                 }
-            var m = new Mesh { name = "Ligne de depart damier" };
+            // un damier par niveau (nommé d'après le FBX) : avec un seul fichier pour tous, construire l'aquarium écrasait la
+            // ligne de l'égout, qui se retrouvait ailleurs (2026-12-18)
+            string niveau = Path.GetFileNameWithoutExtension(AssetDatabase.GetAssetPath(q));
+            var m = new Mesh { name = string.IsNullOrEmpty(niveau) ? "Ligne de depart damier" : $"{niveau} ligne de depart damier" };
             m.SetVertices(v);
             m.SetNormals(n);
             m.SetColors(c);

@@ -39,7 +39,22 @@ LIT, PENTE = LARGEUR / 2 + 2.0, 1.15       # demi-largeur du lit aplani sous la 
 SOL_HALL = -1.0                            # sol du hall des visiteurs
 TOIT = 50.0                                # plafond du bâtiment
 MARGE_HALL = 22.0                          # hall tout autour des bassins
-SURFACE_TUNNEL = 27.5                      # dans les tunnels, l'eau est au niveau du lagon (ils y débouchent) : au-dessus, de l'air
+SURFACE_TUNNEL = 1000.0                    # les tunnels sont pleins d'eau, comme les tuyaux de l'égout (avant le 2026-12-18 :
+                                           # l'eau au niveau du lagon, 27,5 m, et de l'air au-dessus)
+DEGAGEMENT_ANNEAU = 18.0                   # pas de rocaille à moins de 18 m de l'anneau du demi-tour (bassin de la baleine)
+BOUCHE_PLEINE = 3.5                        # dans les 3,5 derniers m d'un tunnel, le sable reste sous le plancher : le sol est
+                                           # exporté en cases de 3 m, et le creux sous le tube débordait devant la bouche
+# Arche de départ (2026-12-17) : au départ, la crête de rocaille passe à 7,5 m de l'axe (la piste qui revient est à 18,7 m)
+# et l'arche normale (rayon 10,8 m, centrée) avait un pied dans la roche. Plus petite, plus fine et décalée de l'autre
+# côté : ce pied s'arrête à 7,35 m de l'axe ; et près de l'arche, la crête est plus fine et poussée vers la piste qui
+# revient (champ_rocaille), ce qui laisse 1,1 m entre le pied et la roche. L'autre pied est sur le sable, hors de la piste.
+ARCHE_RAYON, ARCHE_EPAISSEUR = 8.5, 0.9
+ARCHE_DECALAGE = 7.35 - ARCHE_RAYON - ARCHE_EPAISSEUR
+# export : seuls les objets de plus de DECOUPE_MINIMUM triangles sont découpés en carreaux (voir exporter)
+DECOUPE_MINIMUM = 15000
+COLLERETTE = 7.0                           # à l'entrée du tunnel du récif (côté lagon) : collision en anneau autour du tube, de
+                                           # R_OUT à R_OUT + 7 m, qui ferme presque tout le recoin entre la bouche et le mur du
+                                           # bassin du récif (pas à la sortie des requins : le disque y couperait la spirale)
 
 # les bassins : fond, surface de l'eau, haut des vitres
 BASSINS = {
@@ -379,6 +394,54 @@ class Cylindre:
         if (i == 0 and le_long < -0.3) or (i == len(self.axes) - 1 and le_long > 0.3):
             return False
         return ((p - a) - t * le_long).length < self.rayon + marge
+
+    def hors(self, p, rayon, loin):
+        """Champ continu pour couper une face au ras du tube : > 0 dehors, < 0 dans le volume (à moins de « rayon » de l'axe
+        et entre les plans des deux bouches) ; loin + 1 si c'est plus loin que « loin »."""
+        p = Vector(p)
+        _co, i, d = self.arbre.find(p)
+        if d > rayon + loin + 2:
+            return loin + 1
+        a, t = self.axes[i], self.tangentes[i]
+        valeur = ((p - a) - t * (p - a).dot(t)).length - rayon
+        if i <= 4:
+            valeur = max(valeur, -(p - self.axes[0]).dot(self.tangentes[0]))
+        if i >= len(self.axes) - 5:
+            valeur = max(valeur, (p - self.axes[-1]).dot(self.tangentes[-1]))
+        return valeur
+
+
+def garder_positif(poly, vals):
+    """Partie d'un polygone convexe où le champ (donné à chaque sommet, linéaire le long des côtés) est positif. Si le champ
+    change de signe plus de deux fois sur le tour (coin entre le tube et le plan de sa bouche), on ne coupe pas en ligne
+    droite : le morceau est trop petit pour que ça se voie, on le garde ou on l'enlève d'après la moyenne."""
+    changements = sum((v >= 0) != (w >= 0) for v, w in zip(vals, vals[1:] + vals[:1]))
+    if changements > 2:
+        return poly if sum(vals) > 0 else []
+    sortie = []
+    for k, (p, v) in enumerate(zip(poly, vals)):
+        q, w = poly[k - 1], vals[k - 1]
+        if (v >= 0) != (w >= 0):
+            t = w / (w - v)
+            if 1e-3 < t < 1 - 1e-3:
+                sortie.append(q.lerp(p, t))
+        if v >= 0:
+            sortie.append(p)
+    return nettoyer(sortie)
+
+
+def nettoyer(poly):
+    """Retire les sommets confondus (à moins d'1 cm) : l'export les soude, et Unity jette alors toute la face, qu'il croit
+    croisée (« self-intersecting » : avant le 2026-12-18, il manquait ainsi des morceaux à l'eau des bassins)."""
+    propre = []
+    for p in poly:
+        if not propre or (p - propre[-1]).length > 0.01:
+            propre.append(p)
+    while len(propre) > 2 and (propre[0] - propre[-1]).length <= 0.01:
+        propre.pop()
+    if len(propre) < 3 or abs(aire(propre)) < 1e-3:
+        return []
+    return propre
 
 
 class Tunnel:
@@ -841,16 +904,25 @@ class Niveau:
         # sous un tunnel, le sable épouse le tube (0,5 m en dessous) et le rejoint au niveau de la piste sur les côtés :
         # pas de tranchée, donc pas de recoin sous le flanc du tube où un coureur pourrait se coincer
         # Seulement entre les deux bouches : devant une bouche, le sable reste au niveau du plancher du tunnel.
+        # Pas les tubes qui passent tout entiers sous le sable d'ici : ils sont dans le bassin d'en dessous (avant le
+        # 2026-12-17, le tunnel du récif et le bas de la spirale des requins, 10 à 20 m plus bas, creusaient un trou de
+        # 2 à 11 m dans le lagon, juste à la sortie du tunnel des requins).
         rc = R_OUT + 0.5
+        z_ici = z
         for _co, k, dh in self.arbre_axes.find_range((x, y, 0), R_OUT + 20.0):
             a = self.axes[k]
+            if a.z + rc < z_ici - 0.5:
+                continue
             s_k, s_debut, s_fin, th = self.axes_s[k]
             le_long = s_k + (x - a.x) * th.x + (y - a.y) * th.y
             if le_long < s_debut or le_long > s_fin:
                 continue
             plafond = a.z - DECAL + max(0.0, dh - rc) * 1.1
             if dh < rc:
-                plafond = min(plafond, a.z - math.sqrt(rc * rc - dh * dh))
+                creux = a.z - math.sqrt(rc * rc - dh * dh)
+                if min(le_long - s_debut, s_fin - le_long) < BOUCHE_PLEINE:
+                    creux = a.z - DECAL - 0.15   # près des bouches : juste sous le plancher (sinon un creux devant)
+                plafond = min(plafond, creux)
             z = min(z, plafond)
         return max(z, SOL_HALL - 5.0)
 
@@ -1043,7 +1115,13 @@ class Niveau:
             for za, zb in zip(niveaux, niveaux[1:]):
                 if proche and self.dans_tunnel(Vector(((a.x + b.x) / 2, (a.y + b.y) / 2, (za + zb) / 2)), 0.3):
                     continue
-                collision.face(col, [Vector((a.x, a.y, za)), Vector((b.x, b.y, za)), Vector((b.x, b.y, zb)), Vector((a.x, a.y, zb))])
+                # Des deux côtés (2026-12-17) : une face de collision n'arrête un coureur que du côté où elle regarde, et
+                # celle-ci regarde le bassin voisin (ou le hall). Au tunnel du récif, les IA qui frôlaient la bouche côté lagon
+                # traversaient le mur, plongeaient dans le bassin du récif le long du tube et se coinçaient dessous (repêchées
+                # à s = 576-579, déjà avant la refonte du sable aux bouches).
+                quad = [Vector((a.x, a.y, za)), Vector((b.x, b.y, za)), Vector((b.x, b.y, zb)), Vector((a.x, a.y, zb))]
+                collision.face(col, quad)
+                collision.face(col, quad[::-1])
             # main courante en haut de la vitre
             if not self.dans_tunnel(Vector((a.x, a.y, z_haut)), 0.5):
                 cadres.cone(cadre_m, Vector((a.x, a.y, z_haut)), Vector((b.x, b.y, z_haut)), 0.4, 0.4, segments=6)
@@ -1201,6 +1279,16 @@ class Niveau:
             E.face_vers(collision, col, [self.autour(s_bout, c0, R_IN)]
                         + [self.autour(s_bout, th, R_OUT) for th in (c0, 40.0, 15.0, 0.0, -15.0, -40.0, -c0)]
                         + [self.autour(s_bout, -c0, R_IN)], c.tangente(s_bout) * vers)
+            # Collerette (2026-12-17) : côté lagon, une IA qui frôlait le cadre de la bouche glissait à côté du tube, dans
+            # un recoin en pointe fermé par le mur du bassin du récif, et s'y coinçait (ou traversait le mur, voir un_mur).
+            dehors = c.position(s_bout + 2.0 * vers, 0, 0)
+            if vers < 0 and self.plan.proprietaire(dehors.x, dehors.y) == "tortues":
+                tours = [360.0 * j / 16 for j in range(17)]
+                for j in range(16):
+                    quad = [self.autour(s_bout, tours[j], R_OUT), self.autour(s_bout, tours[j + 1], R_OUT),
+                            self.autour(s_bout, tours[j + 1], R_OUT + COLLERETTE), self.autour(s_bout, tours[j], R_OUT + COLLERETTE)]
+                    E.face_vers(collision, col, quad, c.tangente(s_bout) * vers)
+                    E.face_vers(collision, col, quad, c.tangente(s_bout) * -vers)
 
     # --- l'eau des bassins (une surface par bassin) ----------------------------------------------
     def eaux(self):
@@ -1212,8 +1300,10 @@ class Niveau:
             lot = D.Lot("Eau " + nom, [E.mat_eau("Eau " + nom, hexa, 0.55, dessous)])
             z = BASSINS[nom]["eau"]
             for pts in self.morceaux[nom][0]:
-                q = [Vector((p.x, p.y, z)) for p in pts]
-                if nom != "tortues" and self.dans_tunnel(sum(q, Vector()) / len(q), 3.0):
+                q = nettoyer([Vector((p.x, p.y, z)) for p in pts])
+                if not q:
+                    continue
+                if self.dans_tunnel(sum(q, Vector()) / len(q), 3.0):
                     self.eau_trouee(lot, q)
                 else:
                     E.face_vers(lot, lot.materiaux[0], q, (0, 0, 1))
@@ -1221,42 +1311,14 @@ class Niveau:
             o.visible_shadow = False
             self.objets_eau.append(o)
             self.transparents.append(o)
-        # dans les tunnels, là où ils montent au-dessus du niveau du lagon : une surface d'eau (de l'air au-dessus)
-        c = self.c
-        for tu in self.tunnels:
-            lot = D.Lot("Eau " + tu.nom.lower(), [E.mat_eau("Eau " + tu.nom.lower(), TRANSPARENTS["Eau " + tu.nom.lower()][0], 0.55,
-                                                            "9FD8F5")])
-            rangs = []
-            s = tu.debut
-            while s <= tu.fin:
-                o_ = axe(c, s)
-                t_ = c.tangente(s)
-                ecart = (SURFACE_TUNNEL - o_.z) * math.sqrt(max(0.0, 1 - t_.z ** 2))
-                r = R_VERRE - 0.05
-                dedans = abs(ecart) < r - 0.05 and self.plan.proprietaire(o_.x, o_.y) != "tortues"
-                if dedans:
-                    w = math.sqrt(r * r - ecart * ecart)
-                    lat = Vector((-t_.y, t_.x, 0)).normalized()
-                    rangs.append([Vector((o_.x, o_.y, SURFACE_TUNNEL)) + lat * w, Vector((o_.x, o_.y, SURFACE_TUNNEL)) - lat * w])
-                elif rangs:
-                    self.bande_eau(lot, rangs)
-                    rangs = []
-                s += 1.0
-            self.bande_eau(lot, rangs)
-            if lot.faces:
-                o = lot.fin(lisse=False)
-                o.visible_shadow = False
-                self.objets_eau.append(o)
-                self.transparents.append(o)
-                info(o.name, len(o.data.polygons), "faces")
-
-    @staticmethod
-    def bande_eau(lot, rangs):
-        for r1, r2 in zip(rangs, rangs[1:]):
-            E.face_vers(lot, lot.materiaux[0], [r1[0], r2[0], r2[1], r1[1]], (0, 0, 1))
+        # Les tunnels sont pleins d'eau (2026-12-18) : plus de surface d'eau dedans. Avant, une bande d'eau était posée
+        # dans le tube au niveau du lagon (de l'air au-dessus) : la caméra roulait juste à cette hauteur et la voyait comme
+        # une plaque plate qui coupait le tube, en triangle là où le tube redescend (« l'eau bug à certains endroits »).
 
     def eau_trouee(self, lot, q):
-        """Morceau (convexe) de surface d'eau coupé en petits carrés : on enlève ceux qui sont dans un tunnel."""
+        """Morceau (convexe) de surface d'eau coupé en petits carrés ; ceux que traverse le verre d'un tunnel sont coupés
+        en ligne droite au ras du verre (2026-12-18 : avant, on gardait ou on enlevait des carrés entiers de 50 cm, ce qui
+        faisait des dents de scie le long du tube), ceux qui sont dans le tube sont enlevés."""
         z = q[0].z
         x0, x1 = min(p.x for p in q), max(p.x for p in q)
         y0, y1 = min(p.y for p in q), max(p.y for p in q)
@@ -1266,9 +1328,15 @@ class Niveau:
             for j in range(ny):
                 xa, ya = x0 + (x1 - x0) * i / nx, y0 + (y1 - y0) * j / ny
                 xb, yb = x0 + (x1 - x0) * (i + 1) / nx, y0 + (y1 - y0) * (j + 1) / ny
-                if self.dans_tunnel(Vector(((xa + xb) / 2, (ya + yb) / 2, z)), -0.25):
+                carre = nettoyer(decouper_convexe([Vector((xa, ya, z)), Vector((xb, ya, z)), Vector((xb, yb, z)),
+                                                   Vector((xa, yb, z))], q))
+                if not carre:
                     continue
-                carre = decouper_convexe([Vector((xa, ya, z)), Vector((xb, ya, z)), Vector((xb, yb, z)), Vector((xa, yb, z))], q)
+                vals = [min(cy.hors(p, R_VERRE, 3.0) for cy in self.cylindres) for p in carre]
+                if max(vals) <= 0:
+                    continue
+                if min(vals) < 0:
+                    carre = garder_positif(carre, vals)
                 if len(carre) >= 3:
                     E.face_vers(lot, lot.materiaux[0], carre, (0, 0, 1))
 
@@ -1353,11 +1421,21 @@ class Niveau:
         d = min(da, db)
         f = -1e9
         if self.roc_retour[1][kb] - self.roc_aller[1][ka] > 60.0:
-            f = min(1.4 - abs(da - db) / 2, d - 6.75, 14.0 - d)
+            demi, pousse = 1.4, 0.0
+            if self.degagement > 0:
+                # près de l'arche de départ : crête plus fine (1,8 m au lieu de 2,8) et poussée de 0,5 m vers le retour
+                le_long = abs((x - self.roc_arche.x) * self.roc_arche_t.x + (y - self.roc_arche.y) * self.roc_arche_t.y)
+                k = NL.lisse((14.0 - le_long) / 8.0)
+                demi, pousse = 1.4 - 0.5 * k, 0.5 * k
+            f = min(demi - abs(da - db - 2 * pousse) / 2, d - 6.75, 14.0 - d)
         if d > 12.0 and dans_polygone(x, y, self.roc_boucle):
             f = max(f, d - 12.0)
         if f < -3.0:
             return f
+        # pas de rocher autour de l'anneau du demi-tour (so(40)) : la pointe du massif arrivait à 8 m de lui, à l'intérieur
+        # du virage, et vu de la caméra il avait l'air de rentrer dans la roche
+        if self.degagement > 0:
+            f = min(f, math.hypot(x - self.roc_anneau.x, y - self.roc_anneau.y) - self.degagement)
         f = min(f, self.plan.profondeur("baleine", x, y) + 0.15)
         for _co, k, dh in self.arbre_axes.find_range((x, y, 0), R_OUT + 3.0):
             a = self.axes[k]
@@ -1368,6 +1446,20 @@ class Niveau:
         return f
 
     def rocaille(self, collision):
+        """Le dégagement de l'anneau (2026-12-17) change la forme de la rocaille, donc ses tirages au sort : on la tire
+        d'abord à blanc comme avant, puis on remet le hasard là où il en était, pour que tout le décor posé ensuite
+        (rochers, poissons, visiteurs, baleine…) reste à la même place."""
+        h = self.hasard
+        depart = h.getstate()
+        self.degagement = 0.0
+        self.batir_rocaille(D.Lot("Brouillon", [collision.materiaux[0]]), brouillon=True)
+        apres = h.getstate()
+        h.setstate(depart)
+        self.degagement = DEGAGEMENT_ANNEAU
+        self.batir_rocaille(collision)
+        h.setstate(apres)
+
+    def batir_rocaille(self, collision, brouillon=False):
         """Massif de rocaille dans la boucle du bassin de la baleine, et une crête qui le relie au mur du bassin des requins,
         entre l'aller et le retour : elle sort de l'eau, et sa collision monte à 34 m. Avant (jusqu'au 2026-12-11), juste
         après la ligne d'arrivée, on coupait tout droit vers l'entrée du tunnel des requins (les deux bouts de la boucle
@@ -1387,6 +1479,8 @@ class Niveau:
 
         a0, a1 = self.s_B1 - L, self.s_A0
         self.roc_aller, self.roc_retour = arbre(a0, s_sommet), arbre(s_sommet, a1)
+        self.roc_anneau = c.centre(s_sommet)   # l'anneau du demi-tour (liste_anneaux)
+        self.roc_arche, self.roc_arche_t = c.centre(0.0), c.tangente(0.0).normalized()   # l'arche de départ
         self.roc_boucle = [c.centre(a0 + (a1 - a0) * k / 400) for k in range(401)]
         pas = 1.0
         x0 = min(p.x for p in self.roc_boucle) - 26
@@ -1407,7 +1501,8 @@ class Niveau:
                     n = max(1, math.ceil((q - p).length / 1.4))
                     fin_tour += [p.lerp(q, k / n) for k in range(n)]
                 tours.append(fin_tour)
-        info(f"rocaille : {len(tours)} contour(s), {sum(len(t) for t in tours)} points, {len(self.rocaille_cases)} cases")
+        if not brouillon:
+            info(f"rocaille : {len(tours)} contour(s), {sum(len(t) for t in tours)} points, {len(self.rocaille_cases)} cases")
         roches = [D.mat(x, 0.9, 0.0, matiere="roche") for x in ROCHE]
         lot = D.Lot("Rocaille", [])
         z_bas = min(self.z(p.x, p.y) for t in tours for p in t) - 1.5
@@ -1471,7 +1566,8 @@ class Niveau:
             else:
                 corail_branchu_leger(lot, q, h.uniform(1.6, 2.4), h.choice(D.CORAUX), h)
         D.MATIERE_DEFAUT = avant
-        lot.fin(lisse=True)
+        if not brouillon:
+            lot.fin(lisse=True)
         # collision : le contour, du sable jusqu'à 34 m (on ne passe pas par-dessus en sautant hors de l'eau)
         col = collision.materiaux[0]
         for tour in tours:
@@ -2220,7 +2316,7 @@ class Niveau:
         info("hall")
         NL.NOM = NOM
         avant, D.MATIERE_DEFAUT = D.MATIERE_DEFAUT, "plastique"
-        NL.depart(self.c)
+        NL.depart(self.c, rayon=ARCHE_RAYON, decalage=ARCHE_DECALAGE, epaisseur=ARCHE_EPAISSEUR)
         so = self.so
         self.liste_anneaux = [(so(40), 3.0, 0.0), (so(65), DECAL, 0.0), (so(7), 3.0, 0.0)]
         NL.anneaux_turbo(self.c, self.liste_anneaux)
@@ -2247,8 +2343,8 @@ class Niveau:
 # ---------------------------------------------------------------------------
 # Export vers Unity
 # ---------------------------------------------------------------------------
-TRANSPARENTS = {"Eau baleine": ("1F74AE", 0.7), "Eau requins": ("1B6299", 0.7), "Eau tortues": ("35BFCF", 0.6),
-                "Eau recif": ("2389B5", 0.7), "Eau tunnel des requins": ("1F74AE", 0.7), "Eau tunnel du recif": ("2389B5", 0.7), "Verre bassins": ("DDF6FF", 0.1), "Verre tunnel des requins": ("E6FBFF", 0.12),
+TRANSPARENTS = {"Eau baleine": ("1F74AE", 0.7), "Eau requins": ("1B6299", 0.7), "Eau tortues": ("1F98B8", 0.82),
+                "Eau recif": ("2389B5", 0.7), "Verre bassins": ("DDF6FF", 0.1), "Verre tunnel des requins": ("E6FBFF", 0.12),
                 "Verre tunnel du recif": ("F2E8FF", 0.12), "Verre verriere": ("DDF6FF", 0.3)}
 
 
@@ -2271,7 +2367,13 @@ def exporter(niv, dossier):
               and o.name not in exclus and o.get("perso") not in ("rayon", "brume")]
     prets = X.preparer(autres)
     a_part = [o for o in prets if o.get("perso") == "nageur"]
-    objets = X.decouper([o for o in prets if o not in a_part] + speciaux + [collision], taille=80.0) + a_part
+    # Découpe en carreaux de 80 m : seulement les objets lourds (visiteurs, décor des bassins, poissons, plus de 15 000
+    # triangles). Le sol du hall, le plafond, les socles, les montants, le sable et les balises (5 000 à 12 000 triangles
+    # chacun) restent d'un seul tenant : découpés, ils coûtaient 5 à 8 dessins chacun pour presque rien d'évité (mesuré le
+    # 2026-12-18 : 118 dessins en moyenne par image contre 80 à l'égout). Les eaux et les verres restent découpés au seuil
+    # habituel : un verre d'un seul tenant serait trié comme un seul objet transparent contre les eaux.
+    objets = X.decouper([o for o in prets if o not in a_part], taille=80.0, minimum=DECOUPE_MINIMUM) \
+        + X.decouper(speciaux + [collision], taille=80.0) + a_part
     X.uv_lightmap([o for o in objets if o.get("perso") != "nageur"])   # les animaux bougent : éclairés par les sondes
     print(f"DECOUPE -> {len(objets)} objets", flush=True)
     X.exporter_fbx(objets, os.path.join(dossier, "Modeles", "Niveaux", FICHIER + ".fbx"))

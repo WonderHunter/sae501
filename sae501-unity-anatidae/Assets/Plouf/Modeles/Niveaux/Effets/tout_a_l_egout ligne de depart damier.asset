@@ -6,7 +6,7 @@ Mesh:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Ligne de depart damier
+  m_Name: tout_a_l_egout ligne de depart damier
   serializedVersion: 12
   m_SubMeshes:
   - serializedVersion: 2

@@ -535,8 +535,10 @@ def piste(c):
     bouees.fin()
 
 
-def depart(c):
-    """Ligne de départ en damier et grande arche gonflable avec le nom du circuit (sous l'eau)."""
+def depart(c, rayon=None, decalage=0.0, epaisseur=1.15):
+    """Ligne de départ en damier et grande arche gonflable avec le nom du circuit (sous l'eau). rayon (par défaut : la
+    demi-largeur de la piste + 2,8 m), decalage (centre de l'arche décalé en travers de la piste) et epaisseur (rayon du
+    boudin) servent à l'aquarium, où la rocaille longe la piste au départ."""
     W = c.largeur
     t = c.tangente(0)
     plat = Vector((t.x, t.y, 0)).normalized()
@@ -545,11 +547,12 @@ def depart(c):
     damier.face(damier.materiaux[0], [c.position(-1.5, -W / 2, 0.06), c.position(1.5, -W / 2, 0.06), c.position(1.5, W / 2, 0.06),
                                       c.position(-1.5, W / 2, 0.06)])
     damier.fin(lisse=False)
-    rayon = W / 2 + 2.8
+    if rayon is None:
+        rayon = W / 2 + 2.8
     bandes = [(k / 14, A.JAUNE if k % 2 == 0 else "FF6F91") for k in range(14)]
     m_arche = A.degrade("Arche", "X", bandes, rugosite=0.3, vernis=0.6, constant=True, plage=(-rayon - 1.2, rayon + 1.2))
-    centre = c.position(0, 0, -0.4)
-    arche = A.arc("Arche", m_arche, centre, (plat.x, plat.y, 0), rayon, 1.15, moitie="haut")
+    centre = c.position(0, decalage, -0.4)
+    arche = A.arc("Arche", m_arche, centre, (plat.x, plat.y, 0), rayon, epaisseur, moitie="haut")
     arche["perso"] = "decor"
     sommet = centre + Vector((0, 0, rayon + 1.3))
     tourne = Quaternion((0, 0, 1), math.atan2(n.y, n.x))

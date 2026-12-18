@@ -17,6 +17,10 @@ namespace Plouf
         void Awake()
         {
             rendu = GetComponent<Renderer>();
+            // les perles sont dessinées ensemble (GPU instancing, matériau Perle) seulement si elles ont les mêmes reflets :
+            // avec les sondes de reflets, 40 perles à l'écran faisaient 25 à 33 dessins (une sonde par coin du niveau),
+            // sans, 3 (aquarium, 2026-12-18). Elles brillent surtout par leur émission : à l'œil, pas de différence.
+            rendu.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
             zone = GetComponent<Collider>();
             depart = transform.position;
             phase = Random.value * 6f;

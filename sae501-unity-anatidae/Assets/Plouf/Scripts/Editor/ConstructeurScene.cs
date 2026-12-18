@@ -118,6 +118,9 @@ namespace Plouf.Editeur
                 // sans ce drapeau (« émission noire » par défaut), Unity retire _EMISSION en revalidant le matériau :
                 // les perles ne prenaient plus que la lumière (orangée) des sondes et sortaient brun foncé
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                // une trentaine de perles à l'écran dans l'aquarium : dessinées ensemble (GPU instancing) au lieu
+                // d'un dessin chacune
+                m.enableInstancing = true;
             });
             var matCiel = Materiau("Ciel", "Skybox/Procedural", m =>
             {
@@ -150,7 +153,7 @@ namespace Plouf.Editeur
             var json = AssetDatabase.LoadAssetAtPath<TextAsset>($"{Racine}/Donnees/{circuit.fichier}.json");
             var d = JsonUtility.FromJson<DonneesPiste>(json.text);
             // niveaux à l'éclairage précalculé (lightmaps, textures des matières) : voir ConstructeurEclairage
-            Material matDecor = null, matDecorFondu = null;
+            Material matDecor = null, matDecorFondu = null, matEauAquarium = null;
             if (d.Eclaire)
             {
                 ConstructeurEclairage.ReglerProjet();
@@ -161,6 +164,8 @@ namespace Plouf.Editeur
                 // en vue rasante, l'eau reflétait la salle de bain blanche presque telle quelle : cuvette délavée
                 matEauCuvette.SetFloat("_MaxReflet", 0.5f);
                 matEauCuvette.SetFloat("_TeinteReflet", 0.65f);
+                // L'aquarium englouti : la même eau vive que l'égout (avant le 2026-12-17 : Plouf/Eau, des plaques unies)
+                if (circuit.fichier == "aquarium_englouti") matEauAquarium = ConstructeurEclairage.MateriauEauAquarium();
                 // particules éclairées par les sondes (une bulle n'est plus blanche fluo dans un tuyau sombre)
                 matParticules = Materiau("ParticulesEclairees", "Plouf/Particules", null);
                 // coureurs éclairés par les sondes de lumière (lumière principale, liseré, reflets) : voir Coureur.shader
@@ -202,6 +207,7 @@ namespace Plouf.Editeur
                 // les animaux de l'aquarium (un objet chacun, origine au centre) : ils ondulent sur place
                 bool nageur = nom.StartsWith("Baleine") || nom.StartsWith("Requin") || nom.StartsWith("Tortue");
                 rendu.sharedMaterial = nom == "Eau egout" ? matEauEgout : nom == "Eau cuvette" ? matEauCuvette
+                    : eau && matEauAquarium != null ? matEauAquarium
                     : eau ? matEau : verre ? matVerre : sol ? matSol : matModeles;
                 if (verre)
                 {
