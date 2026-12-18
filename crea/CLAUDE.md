@@ -213,6 +213,13 @@ L'utilisateur trouvait les persos « trop rigides » : il les veut **mous, élas
   - chaque œil a 2 os, `Oeil_G/D` (le blanc) et `Pupille_G/D`, que Unity fait cligner et regarder.
 - **Testé le 2026-11-20** : coureurs placés côte à côte sur la piste, puis capacité déclenchée. La queue du clown touche le visage, la tentacule de la pieuvre prend son élan, le bras du crabe va pincer. Aucune erreur sur 20 s de capacités en boucle.
 
+## Le son (demandé le 2026-12-17)
+
+- **Musiques** dans `Assets/Plouf/Resources/Audio/Musiques/` (fournies par l'utilisateur) : `menu_music.mp3` pour le titre et la sélection, `race_music.mp3` dès le décompte. Les futurs bruitages iront dans `Resources/Audio/` (par exemple `Audio/Sons/`).
+- **Lecteur** : `Scripts/Audio/Musique.cs`, appelé par `Course.AllerAuTitre` (`Musique.MorceauMenu`) et `Course.Lancer` (`Musique.MorceauCourse`). Deux pistes et un **fondu croisé de 2 s à puissance constante**, fondu d'entrée au lancement. Le même morceau redemandé ne redémarre pas, et le lecteur survit aux changements de scène (passer d'un circuit à l'autre sur le titre ne coupe pas la musique). Volume : `Musique.volume` (0,7).
+- Le fondu suit l'**horloge réelle** et démarre à la 1re image après le changement : sinon le chargement d'une scène mangeait le fondu d'entrée, et à 5 images/s (la borne) un pas plafonné l'aurait étiré à 12 s.
+- Testé en Play le 2026-12-17 : fondu d'entrée, titre → décompte, retour au titre, changement de circuit.
+
 ## Le HUD de course (refait le 2026-12-11)
 
 Demandé par l'utilisateur (« la c'est vraiment naze ») : même style que les onomatopées, **fausse 3D façon jouet**, inspiré de Mario Kart mais dans notre thème, avec **la tête des persos sur la mini-carte**.
